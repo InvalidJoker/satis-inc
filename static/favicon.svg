@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+	<title>Satis Inc</title>
+	<defs>
+		<linearGradient id="plate" x1="0" y1="0" x2="0.4" y2="1">
+			<stop offset="0" stop-color="#ffbf6e" />
+			<stop offset="0.55" stop-color="#f99d3b" />
+			<stop offset="1" stop-color="#d9761d" />
+		</linearGradient>
+		<pattern id="hazard" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+			<rect width="3" height="6" fill="#f99d3b" />
+		</pattern>
+		<clipPath id="shape">
+			<path d="M4 4H44L60 20V60H4Z" />
+		</clipPath>
+	</defs>
+
+	<!-- Plate with the cut corner -->
+	<path d="M4 4H44L60 20V60H4Z" fill="url(#plate)" />
+	<g clip-path="url(#shape)">
+		<!-- Hazard band -->
+		<rect x="0" y="50" width="64" height="14" fill="#1b1307" />
+		<rect x="0" y="52" width="64" height="8" fill="url(#hazard)" />
+		<!-- Top-left highlight -->
+		<path d="M4 4H44L60 20" fill="none" stroke="#fff" stroke-opacity="0.45" stroke-width="2" />
+	</g>
+	<path d="M4 4H44L60 20V60H4Z" fill="none" stroke="#1b1307" stroke-opacity="0.55" stroke-width="2" />
+
+	<!-- Factory: sawtooth roof and chimney -->
+	<path d="M11 47V31L18 25.5V31L25 25.5V31L32 25.5V31H38V15H45V31H53V47Z" fill="#1b1307" />
+	<!-- Windows -->
+	<rect x="14" y="36" width="4" height="5" fill="#f99d3b" />
+	<rect x="21" y="36" width="4" height="5" fill="#f99d3b" />
+	<rect x="28" y="36" width="4" height="5" fill="#f99d3b" />
+	<!-- Chimney band -->
+	<rect x="38" y="19" width="7" height="2" fill="#f99d3b" />
+	<!-- Power light -->
+	<circle cx="47.5" cy="39" r="3" fill="#8be04e" />
+	<circle cx="47.5" cy="39" r="5" fill="#8be04e" fill-opacity="0.25" />
+	<!-- Smoke -->
+	<g clip-path="url(#shape)" fill="#1b1307">
+		<circle cx="41.5" cy="10.5" r="2.6" fill-opacity="0.55" />
+		<circle cx="46.5" cy="8.5" r="1.8" fill-opacity="0.4" />
+	</g>
+</svg>

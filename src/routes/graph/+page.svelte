@@ -1,0 +1,385 @@
+<script lang="ts">
+	import '@xyflow/svelte/dist/style.css';
+	import {
+		Background,
+		BackgroundVariant,
+		Controls,
+		MarkerType,
+		MiniMap,
+		SvelteFlow,
+		type Connection,
+		type Edge,
+		type Node
+	} from '@xyflow/svelte';
+	import { deserialize } from '$app/forms';
+	import { invalidateAll } from '$app/navigation';
+	import { page } from '$app/state';
+	import FactoryNode, { type FactoryNodeData } from '#lib/components/FactoryNode.svelte';
+	import { TRANSPORTS, type Transport } from '#lib/domain.ts';
+	import { fmt, fmtRate } from '#lib/data/items.ts';
+	import { factoryBalance, factoryState } from '#lib/factory-calc.ts';
+	import type { PageProps } from './$types';
+
+	let { data }: PageProps = $props();
+
+	const nodeTypes = { factory: FactoryNode };
+	const focus = page.url.searchParams.get('focus');
+
+	const transportColor: Record<Transport, string> = {
+		belt: '#f99d3b',
+		pipe: '#4fb7d9',
+		train: '#c9ccd1',
+		truck: '#f3c93c',
+		drone: '#c47cf0'
+	};
+
+	function buildNodes(): Node<FactoryNodeData>[] {
+		return data.factories.map((f) => {
+			const balance = factoryBalance(f, data.connections);
+			return {
+				id: f.id,
+				type: 'factory',
+				position: { x: f.posX, y: f.posY },
+				data: {
+					name: f.name,
+					status: f.status,
+					location: f.location,
+					powerMw: f.powerMw,
+					balance,
+					state: factoryState(balance),
+					focused: f.id === focus
+				}
+			};
+		});
+	}
+
+	/** One visual edge per factory pair; the label lists every item on it. */
+	function buildEdges(): Edge[] {
+		const groups = new Map<string, typeof data.connections>();
+		for (const c of data.connections) {
+			const key = `${c.sourceId}->${c.targetId}`;
+			groups.set(key, [...(groups.get(key) ?? []), c]);
+		}
+		return [...groups.entries()].map(([key, list]) => {
+			const transports = new Set(list.map((c) => c.transport));
+			const color = transports.size === 1 ? transportColor[list[0].transport] : '#f99d3b';
+			return {
+				id: key,
+				source: list[0].sourceId,
+				target: list[0].targetId,
+				animated: true,
+				label: list.map((c) => `${c.item} ${fmtRate(c.item, c.rate)}`).join(' · '),
+				style: `stroke: ${color}; stroke-width: 2.5px;`,
+				markerEnd: { type: MarkerType.ArrowClosed, color },
+				data: { ids: list.map((c) => c.id) }
+			};
+		});
+	}
+
+	let nodes = $state.raw<Node<FactoryNodeData>[]>(buildNodes());
+	let edges = $state.raw<Edge[]>(buildEdges());
+
+	$effect(() => {
+		// Rebuild when server data changes (after invalidateAll).
+		data.factories;
+		data.connections;
+		nodes = buildNodes();
+		edges = buildEdges();
+	});
+
+	let byId = $derived(new Map(data.factories.map((f) => [f.id, f])));
+
+	async function act(name: string, fields: Record<string, string | string[]>, refresh = true) {
+		const fd = new FormData();
+		for (const [k, v] of Object.entries(fields)) {
+			for (const x of Array.isArray(v) ? v : [v]) fd.append(k, x);
+		}
+		const res = await fetch(`?/${name}`, {
+			method: 'POST',
+			body: fd,
+			headers: { 'x-sveltekit-action': 'true' }
+		});
+		const result = deserialize(await res.text());
+		if (result.type === 'failure') {
+			error = String(result.data?.error ?? 'Request failed');
+			return false;
+		}
+		error = '';
+		if (refresh) await invalidateAll();
+		return true;
+	}
+
+	/* New connection dialog */
+	let pending = $state<{ source: string; target: string } | null>(null);
+	let form = $state({ item: '', rate: '', transport: 'belt' as Transport });
+	let error = $state('');
+
+	function onbeforeconnect(c: Connection): false {
+		if (c.source === c.target) return false;
+		const src = byId.get(c.source);
+		const first = src?.outputs[0];
+		const shipped = data.connections
+			.filter((x) => x.sourceId === c.source && x.item === first?.item)
+			.reduce((s, x) => s + x.rate, 0);
+		form = {
+			item: first?.item ?? '',
+			rate: first ? String(Math.max(0, first.rate - shipped)) : '',
+			transport: 'belt'
+		};
+		pending = { source: c.source, target: c.target };
+		return false;
+	}
+
+	async function submitConnection(e: SubmitEvent) {
+		e.preventDefault();
+		if (!pending) return;
+		const ok = await act('connect', {
+			source: pending.source,
+			target: pending.target,
+			item: form.item,
+			rate: form.rate,
+			transport: form.transport
+		});
+		if (ok) pending = null;
+	}
+
+	/* Selected edge panel */
+	let selectedEdge = $state<string | null>(null);
+	let edgeConnections = $derived.by(() => {
+		const e = edges.find((x) => x.id === selectedEdge);
+		if (!e) return [];
+		const ids = (e.data?.ids as string[]) ?? [];
+		return data.connections.filter((c) => ids.includes(c.id));
+	});
+</script>
+
+<svelte:head><title>Logistics graph · Satis Inc</title></svelte:head>
+
+<div class="page-head">
+	<div class="grow">
+		<div class="kicker">World planner</div>
+		<h1>Logistics graph</h1>
+	</div>
+	<div class="legend">
+		{#each TRANSPORTS as t (t)}
+			<span><i style:background={transportColor[t]}></i>{t}</span>
+		{/each}
+	</div>
+</div>
+
+<div class="flow-wrap panel">
+	{#if data.factories.length === 0}
+		<div class="empty">
+			No factories yet. <a href="/factories">Register factories</a> first, then link them here.
+		</div>
+	{:else}
+		<SvelteFlow
+			bind:nodes
+			bind:edges
+			{nodeTypes}
+			class="dark"
+			fitView
+			fitViewOptions={focus ? { nodes: [{ id: focus }], maxZoom: 1.1 } : { padding: 0.2 }}
+			deleteKey={null}
+			minZoom={0.2}
+			{onbeforeconnect}
+			onnodedragstop={({ targetNode }) => {
+				if (targetNode)
+					act(
+						'move',
+						{
+							id: targetNode.id,
+							x: String(targetNode.position.x),
+							y: String(targetNode.position.y)
+						},
+						false
+					);
+			}}
+			onedgeclick={({ edge }) => (selectedEdge = edge.id)}
+			onpaneclick={() => (selectedEdge = null)}
+		>
+			<Background
+				variant={BackgroundVariant.Lines}
+				gap={32}
+				bgColor="#16171a"
+				patternColor="#22242a"
+			/>
+			<Controls />
+			<MiniMap nodeColor="#f99d3b" maskColor="rgba(10,10,12,0.7)" bgColor="#1c1e22" />
+		</SvelteFlow>
+	{/if}
+
+	<div class="hint">
+		Drag from an orange handle on the right to another factory to add a supply line. Click a line to
+		edit it.
+	</div>
+
+	{#if selectedEdge && edgeConnections.length}
+		{@const first = edgeConnections[0]}
+		<aside class="side panel">
+			<header>
+				<h2>Supply line</h2>
+				<button class="icon-btn" onclick={() => (selectedEdge = null)}>✕</button>
+			</header>
+			<div class="body stack">
+				<div>
+					<strong>{byId.get(first.sourceId)?.name}</strong>
+					<span class="orange">→</span>
+					<strong>{byId.get(first.targetId)?.name}</strong>
+				</div>
+				<table>
+					<tbody>
+						{#each edgeConnections as c (c.id)}
+							<tr>
+								<td>
+									{c.item}
+									<div class="muted" style="font-size: 0.8rem">{c.transport}</div>
+								</td>
+								<td class="r num">{fmtRate(c.item, c.rate)}</td>
+								<td style="width: 1%">
+									<button
+										class="icon-btn"
+										title="Remove"
+										onclick={() => act('disconnect', { id: c.id })}
+									>
+										✕
+									</button>
+								</td>
+							</tr>
+						{/each}
+					</tbody>
+				</table>
+				<button
+					class="btn danger small"
+					onclick={async () => {
+						await act('disconnect', { id: edgeConnections.map((c) => c.id) });
+						selectedEdge = null;
+					}}
+				>
+					Remove all
+				</button>
+			</div>
+		</aside>
+	{/if}
+</div>
+
+{#if pending}
+	{@const src = byId.get(pending.source)}
+	{@const dst = byId.get(pending.target)}
+	<div class="modal-bg" role="presentation" onclick={() => (pending = null)}>
+		<form
+			class="panel modal"
+			onsubmit={submitConnection}
+			onclick={(e) => e.stopPropagation()}
+			role="presentation"
+		>
+			<header><h2>New supply line</h2></header>
+			<div class="body stack">
+				<div>
+					<strong>{src?.name}</strong> <span class="orange">→</span> <strong>{dst?.name}</strong>
+				</div>
+				<label>
+					Item
+					<input bind:value={form.item} list="edge-items" required />
+					<datalist id="edge-items">
+						{#each src?.outputs ?? [] as o (o.id)}<option value={o.item}>
+								{fmtRate(o.item, o.rate)} produced
+							</option>{/each}
+						{#each dst?.inputs ?? [] as i (i.id)}<option value={i.item}>
+								{fmtRate(i.item, i.rate)} needed
+							</option>{/each}
+					</datalist>
+				</label>
+				<div class="form-row">
+					<label>
+						Per min <input type="number" step="any" min="0" bind:value={form.rate} required />
+					</label>
+					<label>
+						Via
+						<select bind:value={form.transport}>
+							{#each TRANSPORTS as t (t)}<option value={t}>{t}</option>{/each}
+						</select>
+					</label>
+				</div>
+				{#if error}<div class="alert bad">{error}</div>{/if}
+				<div class="row">
+					<button class="btn">Create</button>
+					<button type="button" class="btn ghost" onclick={() => (pending = null)}>Cancel</button>
+				</div>
+			</div>
+		</form>
+	</div>
+{/if}
+
+<style>
+	.flow-wrap {
+		height: calc(100vh - 150px);
+		min-height: 500px;
+		position: relative;
+		clip-path: none;
+	}
+	.hint {
+		position: absolute;
+		left: 12px;
+		top: 10px;
+		font-size: 0.8rem;
+		color: var(--muted);
+		background: rgba(22, 23, 26, 0.85);
+		padding: 0.3rem 0.6rem;
+		border: 1px solid var(--line);
+		pointer-events: none;
+	}
+	.side {
+		position: absolute;
+		right: 12px;
+		top: 12px;
+		width: 320px;
+		z-index: 10;
+	}
+	.legend {
+		display: flex;
+		gap: 1rem;
+		font-size: 0.8rem;
+		text-transform: uppercase;
+		font-family: var(--font-head);
+		letter-spacing: 0.08em;
+		color: var(--muted);
+	}
+	.legend i {
+		display: inline-block;
+		width: 14px;
+		height: 3px;
+		margin-right: 5px;
+		vertical-align: middle;
+	}
+	.modal-bg {
+		position: fixed;
+		inset: 0;
+		background: rgba(0, 0, 0, 0.6);
+		display: grid;
+		place-items: center;
+		z-index: 50;
+	}
+	.modal {
+		width: 420px;
+	}
+	.flow-wrap :global(.svelte-flow) {
+		--xy-edge-label-background-color: #24262b;
+		--xy-edge-label-color: #e9e7e2;
+		--xy-controls-button-background-color: #2d3036;
+		--xy-controls-button-color: #e9e7e2;
+		--xy-controls-button-border-color: #44484f;
+		--xy-node-border-radius: 0;
+	}
+	.flow-wrap :global(.svelte-flow__edge-label) {
+		font-family: var(--font-mono);
+		font-size: 11px;
+		border: 1px solid #44484f;
+		padding: 2px 6px;
+	}
+	.flow-wrap :global(.svelte-flow__node-factory) {
+		padding: 0;
+		border: none;
+		background: none;
+	}
+</style>
