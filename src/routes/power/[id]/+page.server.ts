@@ -6,6 +6,7 @@ import { powerPlant } from '#lib/server/db/schema.ts';
 import { sanitizeChain } from '#lib/server/plant-settings.ts';
 import { num, str } from '#lib/server/repo.ts';
 import type { Actions, PageServerLoad } from './$types';
+import { unlinkEntity } from '#lib/server/entities.ts';
 
 export const load: PageServerLoad = async ({ params }) => {
 	const [plant] = await db.select().from(powerPlant).where(eq(powerPlant.id, params.id));
@@ -37,10 +38,12 @@ export const actions: Actions = {
 
 	delete: async ({ params }) => {
 		await db.delete(powerPlant).where(eq(powerPlant.id, params.id));
+		await unlinkEntity(params.id);
 		redirect(303, '/power');
 	},
 
 	remove: async ({ params }) => {
 		await db.delete(powerPlant).where(eq(powerPlant.id, params.id));
+		await unlinkEntity(params.id);
 	}
 };

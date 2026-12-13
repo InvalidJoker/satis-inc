@@ -1,25 +1,21 @@
-import { loadPlants, loadPowerPlants, loadWorld } from '#lib/server/repo.ts';
-import { computePowerPlant } from '#lib/power-calc.ts';
-import { computePlants } from '#lib/nuclear-calc.ts';
+import { loadEntities } from '#lib/server/entities.ts';
+import { loadMapData } from '#lib/server/repo.ts';
 import type { LayoutServerLoad } from './$types';
 
 export const load: LayoutServerLoad = async () => {
-	const [world, plants, power] = await Promise.all([loadWorld(), loadPlants(), loadPowerPlants()]);
-	const results = computePlants(plants);
-	let generated = 0;
-	let plantUse = 0;
-	for (const r of results.values()) {
-		generated += r.powerMw;
-		plantUse += r.consumptionMw;
-	}
-	for (const p of power) {
-		const r = computePowerPlant(p);
-		generated += r.powerMw;
-		plantUse += r.consumptionMw;
-	}
-	const factoryUse = world.factories.reduce((s, f) => s + f.powerMw, 0);
+	const [{ entities, connections }, map] = await Promise.all([loadEntities(), loadMapData()]);
 	return {
-		power: { generated, consumed: factoryUse + plantUse },
-		counts: { factories: world.factories.length, plants: plants.length }
+		entities,
+		connections,
+		claims: map.claims,
+		stations: map.stations,
+		power: {
+			generated: entities.reduce((s, e) => s + e.powerMw, 0),
+			consumed: entities.reduce((s, e) => s + e.usesMw, 0)
+		},
+		counts: {
+			factories: entities.filter((e) => e.kind === 'factory').length,
+			plants: entities.filter((e) => e.kind === 'nuclear').length
+		}
 	};
 };

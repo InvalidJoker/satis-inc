@@ -1,11 +1,18 @@
 import { fail } from '@sveltejs/kit';
 import { eq } from 'drizzle-orm';
-import { FACTORY_STATUSES } from '#lib/domain.ts';
+import { ENTITY_KINDS, FACTORY_STATUSES } from '#lib/domain.ts';
 import { EXTRACTOR_BY_ID } from '#lib/data/extraction.ts';
 import { NODES } from '#lib/data/game/index.ts';
 import { db } from '#lib/server/db/index.ts';
-import { claimFactory, factory, nodeClaim, trainStation } from '#lib/server/db/schema.ts';
-import { loadMapData, loadWorld, num, oneOf, str } from '#lib/server/repo.ts';
+import {
+	claimFactory,
+	factory,
+	nodeClaim,
+	nuclearPlant,
+	powerPlant,
+	trainStation
+} from '#lib/server/db/schema.ts';
+import { loadMapData, num, oneOf, str } from '#lib/server/repo.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 const nodeIds = new Set(NODES.map((n) => n.id));
@@ -19,23 +26,17 @@ async function setFeeds(claimId: string, fd: FormData) {
 }
 
 export const load: PageServerLoad = async () => {
-	const [world, map] = await Promise.all([loadWorld(), loadMapData()]);
-	return {
-		factories: world.factories.map((f) => ({
-			id: f.id,
-			name: f.name,
-			status: f.status,
-			mapX: f.mapX,
-			mapY: f.mapY,
-			outputs: f.outputs.map((o) => ({ item: o.item, rate: o.rate }))
-		})),
-		...map
-	};
+	const { lines } = await loadMapData();
+	return { lines };
 };
 
+const TABLES = { factory, power: powerPlant, nuclear: nuclearPlant };
+
+/** A number, or null for an empty or invalid value. */
 const coord = (fd: FormData, key: string) => {
-	const n = Number(str(fd, key));
-	return Number.isFinite(n) ? n : null;
+	const v = str(fd, key);
+	const n = Number(v);
+	return v !== '' && Number.isFinite(n) ? n : null;
 };
 
 export const actions: Actions = {
@@ -76,14 +77,13 @@ export const actions: Actions = {
 		await db.delete(nodeClaim).where(eq(nodeClaim.id, str(fd, 'id')));
 	},
 
-	placeFactory: async ({ request }) => {
+	place: async ({ request }) => {
 		const fd = await request.formData();
-		const x = coord(fd, 'x');
-		const y = coord(fd, 'y');
+		const table = TABLES[oneOf(str(fd, 'kind'), ENTITY_KINDS, 'factory')];
 		await db
-			.update(factory)
-			.set({ mapX: x, mapY: y })
-			.where(eq(factory.id, str(fd, 'id')));
+			.update(table)
+			.set({ mapX: coord(fd, 'x'), mapY: coord(fd, 'y') })
+			.where(eq(table.id, str(fd, 'id')));
 	},
 
 	addStation: async ({ request }) => {

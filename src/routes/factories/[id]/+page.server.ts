@@ -5,6 +5,7 @@ import { connection, factory, factoryItem, factoryLink } from '#lib/server/db/sc
 import { loadWorld, num, oneOf, str } from '#lib/server/repo.ts';
 import { FACTORY_STATUSES, TRANSPORTS } from '#lib/domain.ts';
 import type { Actions, PageServerLoad } from './$types';
+import { unlinkEntity } from '#lib/server/entities.ts';
 
 export const load: PageServerLoad = async ({ params }) => {
 	const world = await loadWorld();
@@ -33,6 +34,7 @@ export const actions: Actions = {
 
 	delete: async ({ params }) => {
 		await db.delete(factory).where(eq(factory.id, params.id));
+		await unlinkEntity(params.id);
 		redirect(303, '/factories');
 	},
 

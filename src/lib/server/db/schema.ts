@@ -45,14 +45,11 @@ export const factoryItem = sqliteTable('factory_item', {
 	rate: real('rate').notNull()
 });
 
+/** Supply line between any two entities (factory or plant); ids are UUIDs across tables. */
 export const connection = sqliteTable('connection', {
 	id: id(),
-	sourceId: text('source_id')
-		.notNull()
-		.references(() => factory.id, { onDelete: 'cascade' }),
-	targetId: text('target_id')
-		.notNull()
-		.references(() => factory.id, { onDelete: 'cascade' }),
+	sourceId: text('source_id').notNull(),
+	targetId: text('target_id').notNull(),
 	item: text('item').notNull(),
 	rate: real('rate').notNull(),
 	transport: text('transport', { enum: TRANSPORTS }).notNull().default('belt')
@@ -72,6 +69,12 @@ export const nuclearPlant = sqliteTable('nuclear_plant', {
 	notes: text('notes').notNull().default(''),
 	/** JSON PlantSettings: recipes, somersloops, emergency and buffers. */
 	settings: text('settings').notNull().default('{}'),
+	/** Graph position; null until placed. */
+	posX: real('pos_x'),
+	posY: real('pos_y'),
+	/** World position on the map (Unreal units); null when not placed. */
+	mapX: real('map_x'),
+	mapY: real('map_y'),
 	createdAt: createdAt()
 });
 
@@ -97,6 +100,12 @@ export const powerPlant = sqliteTable('power_plant', {
 	notes: text('notes').notNull().default(''),
 	/** JSON ChainSettings for fuel plants: recipes, somersloops, miners. */
 	settings: text('settings').notNull().default('{}'),
+	/** Graph position; null until placed. */
+	posX: real('pos_x'),
+	posY: real('pos_y'),
+	/** World position on the map (Unreal units); null when not placed. */
+	mapX: real('map_x'),
+	mapY: real('map_y'),
 	createdAt: createdAt()
 });
 
@@ -111,16 +120,14 @@ export const nodeClaim = sqliteTable('node_claim', {
 	createdAt: createdAt()
 });
 
-/** Factories fed by a node claim; one extractor can feed several. */
+/** Entities (factory or plant) fed by a node claim; one extractor can feed several. */
 export const claimFactory = sqliteTable(
 	'claim_factory',
 	{
 		claimId: text('claim_id')
 			.notNull()
 			.references(() => nodeClaim.id, { onDelete: 'cascade' }),
-		factoryId: text('factory_id')
-			.notNull()
-			.references(() => factory.id, { onDelete: 'cascade' })
+		factoryId: text('factory_id').notNull()
 	},
 	(t) => [primaryKey({ columns: [t.claimId, t.factoryId] })]
 );

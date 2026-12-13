@@ -1,11 +1,14 @@
 <script lang="ts" module>
+	import type { EntityKind } from '#lib/domain.ts';
 	import type { BalanceState, ItemBalance } from '#lib/factory-calc.ts';
 
-	export interface FactoryNodeData extends Record<string, unknown> {
+	export interface EntityNodeData extends Record<string, unknown> {
+		kind: EntityKind;
 		name: string;
-		status: string;
-		location: string;
+		status: string | null;
+		summary: string;
 		powerMw: number;
+		usesMw: number;
 		balance: ItemBalance[];
 		state: BalanceState;
 		focused: boolean;
@@ -14,23 +17,28 @@
 
 <script lang="ts">
 	import { Handle, Position, type NodeProps } from '@xyflow/svelte';
-	import { fmtRate } from '#lib/data/items.ts';
+	import { Factory, Radiation, Zap } from '@lucide/svelte';
+	import { fmt, fmtRate } from '#lib/data/items.ts';
+	import { KIND_LABEL } from '#lib/entities.ts';
 	import { itemState } from '#lib/factory-calc.ts';
 
-	let { id, data, selected }: NodeProps & { data: FactoryNodeData } = $props();
+	let { data, selected }: NodeProps & { data: EntityNodeData } = $props();
+
+	const ICON = { factory: Factory, power: Zap, nuclear: Radiation };
+	let Icon = $derived(ICON[data.kind]);
 
 	let outs = $derived(data.balance.filter((b) => b.produced > 0));
 	let ins = $derived(data.balance.filter((b) => b.needed > 0));
 </script>
 
-<div class="node {data.state}" class:selected class:focused={data.focused}>
+<div class="node {data.state} {data.kind}" class:selected class:focused={data.focused}>
 	<Handle type="target" position={Position.Left} />
 	<div class="head">
-		<span class="dot {data.status}"></span>
+		<Icon size={15} class="kind" />
 		<strong>{data.name}</strong>
-		<a class="open nodrag" href="/factories/{id}" title="Open factory">↗</a>
+		{#if data.status}<span class="dot {data.status}" title={data.status}></span>{/if}
 	</div>
-	{#if data.location}<div class="loc">{data.location}</div>{/if}
+	<div class="loc">{KIND_LABEL[data.kind]}{data.summary ? ` · ${data.summary}` : ''}</div>
 	<div class="cols">
 		<div>
 			<div class="label">In</div>
@@ -57,7 +65,12 @@
 			{:else}<div class="it muted">-</div>{/each}
 		</div>
 	</div>
-	{#if data.powerMw}<div class="power">⚡ {data.powerMw} MW</div>{/if}
+	{#if data.powerMw || data.usesMw}
+		<div class="power">
+			{#if data.powerMw}<span class="gen">+{fmt(data.powerMw, 0)} MW</span>{/if}
+			{#if data.usesMw}<span>-{fmt(data.usesMw, 1)} MW</span>{/if}
+		</div>
+	{/if}
 	<Handle type="source" position={Position.Right} />
 </div>
 
@@ -71,6 +84,12 @@
 		color: var(--text);
 		font-size: 12px;
 		box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+	}
+	.node.power {
+		border-top-color: var(--fluid);
+	}
+	.node.nuclear {
+		border-top-color: var(--nuke);
 	}
 	.node.deficit {
 		border-top-color: var(--bad);
@@ -96,13 +115,13 @@
 	.head strong {
 		flex: 1;
 	}
-	.open {
-		color: var(--muted);
-		font-size: 14px;
-	}
-	.open:hover {
+	.head :global(.kind) {
 		color: var(--orange);
-		text-decoration: none;
+		flex-shrink: 0;
+	}
+	.gen {
+		color: var(--good);
+		margin-right: 8px;
 	}
 	.loc {
 		padding: 0 8px 4px;

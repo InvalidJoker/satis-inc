@@ -7,6 +7,7 @@ import { FUELS } from '#lib/domain.ts';
 import { FUEL_SPECS, MAX_CLOCK } from '#lib/data/nuclear.ts';
 import { sanitizeSettings } from '#lib/server/plant-settings.ts';
 import type { Actions, PageServerLoad } from './$types';
+import { unlinkEntity } from '#lib/server/entities.ts';
 
 export const load: PageServerLoad = async ({ params }) => {
 	const plants = await loadPlants();
@@ -57,6 +58,7 @@ export const actions: Actions = {
 			.set({ wasteTargetId: null })
 			.where(eq(nuclearPlant.wasteTargetId, params.id));
 		await db.delete(nuclearPlant).where(eq(nuclearPlant.id, params.id));
+		await unlinkEntity(params.id);
 		redirect(303, '/nuclear');
 	},
 

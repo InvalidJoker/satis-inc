@@ -11,3 +11,7 @@ export type Fuel = (typeof FUELS)[number];
 /** Non-nuclear power plant kinds. */
 export const POWER_KINDS = ['fuel', 'coal', 'biomass'] as const;
 export type PowerKind = (typeof POWER_KINDS)[number];
+
+/** Things that appear on the graph and the map. */
+export const ENTITY_KINDS = ['factory', 'power', 'nuclear'] as const;
+export type EntityKind = (typeof ENTITY_KINDS)[number];

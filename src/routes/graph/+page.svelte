@@ -14,7 +14,8 @@
 	import { deserialize } from '$app/forms';
 	import { invalidateAll } from '$app/navigation';
 	import { page } from '$app/state';
-	import FactoryNode, { type FactoryNodeData } from '#lib/components/FactoryNode.svelte';
+	import EntityNode, { type EntityNodeData } from '#lib/components/EntityNode.svelte';
+	import { inspect } from '#lib/inspector.svelte.ts';
 	import { TRANSPORTS, type Transport } from '#lib/domain.ts';
 	import { fmt, fmtRate } from '#lib/data/items.ts';
 	import { factoryBalance, factoryState } from '#lib/factory-calc.ts';
@@ -22,7 +23,7 @@
 
 	let { data }: PageProps = $props();
 
-	const nodeTypes = { factory: FactoryNode };
+	const nodeTypes = { entity: EntityNode };
 	const focus = page.url.searchParams.get('focus');
 
 	const transportColor: Record<Transport, string> = {
@@ -33,21 +34,30 @@
 		drone: '#c47cf0'
 	};
 
-	function buildNodes(): Node<FactoryNodeData>[] {
-		return data.factories.map((f) => {
-			const balance = factoryBalance(f, data.connections);
+	function buildNodes(): Node<EntityNodeData>[] {
+		// Unplaced plants go in a column right of everything else.
+		const placed = data.entities.filter((e) => e.pos);
+		const right = Math.max(0, ...placed.map((e) => e.pos!.x)) + 420;
+		let y = 0;
+		return data.entities.map((e) => {
+			const balance = factoryBalance(e, data.connections);
 			return {
-				id: f.id,
-				type: 'factory',
-				position: { x: f.posX, y: f.posY },
+				id: e.id,
+				type: 'entity',
+				position: e.pos ?? {
+					x: right,
+					y: (y += 120 + 18 * Math.max(e.inputs.length, e.outputs.length))
+				},
 				data: {
-					name: f.name,
-					status: f.status,
-					location: f.location,
-					powerMw: f.powerMw,
+					kind: e.kind,
+					name: e.name,
+					status: e.status,
+					summary: e.summary,
+					powerMw: e.powerMw,
+					usesMw: e.usesMw,
 					balance,
 					state: factoryState(balance),
-					focused: f.id === focus
+					focused: e.id === focus
 				}
 			};
 		});
@@ -76,18 +86,18 @@
 		});
 	}
 
-	let nodes = $state.raw<Node<FactoryNodeData>[]>(buildNodes());
+	let nodes = $state.raw<Node<EntityNodeData>[]>(buildNodes());
 	let edges = $state.raw<Edge[]>(buildEdges());
 
 	$effect(() => {
 		// Rebuild when server data changes (after invalidateAll).
-		data.factories;
+		data.entities;
 		data.connections;
 		nodes = buildNodes();
 		edges = buildEdges();
 	});
 
-	let byId = $derived(new Map(data.factories.map((f) => [f.id, f])));
+	let byId = $derived(new Map(data.entities.map((e) => [e.id, e])));
 
 	async function act(name: string, fields: Record<string, string | string[]>, refresh = true) {
 		const fd = new FormData();
@@ -156,9 +166,10 @@
 <svelte:head><title>Logistics graph · Satis Inc</title></svelte:head>
 
 <div class="flow-wrap">
-	{#if data.factories.length === 0}
+	{#if data.entities.length === 0}
 		<div class="empty">
-			No factories yet. <a href="/factories">Register factories</a> first, then link them here.
+			Nothing here yet. Add <a href="/factories">factories</a>, <a href="/power">power</a> or
+			<a href="/nuclear">nuclear</a> plants first, then link them here.
 		</div>
 	{:else}
 		<SvelteFlow
@@ -177,14 +188,16 @@
 						'move',
 						{
 							id: targetNode.id,
+							kind: byId.get(targetNode.id)?.kind ?? 'factory',
 							x: String(targetNode.position.x),
 							y: String(targetNode.position.y)
 						},
 						false
 					);
 			}}
-			onedgeclick={({ edge }) => (selectedEdge = edge.id)}
-			onpaneclick={() => (selectedEdge = null)}
+			onnodeclick={({ node }) => ((selectedEdge = null), inspect(node.id))}
+			onedgeclick={({ edge }) => ((selectedEdge = edge.id), inspect(null))}
+			onpaneclick={() => ((selectedEdge = null), inspect(null))}
 		>
 			<Background
 				variant={BackgroundVariant.Lines}
@@ -205,7 +218,7 @@
 			{/each}
 		</span>
 		<span class="tip">
-			Drag from an orange handle to another factory to add a supply line. Click a line to edit it.
+			Click a node for details. Drag from an orange handle to another node to add a supply line.
 		</span>
 	</div>
 
@@ -277,10 +290,10 @@
 					Item
 					<input bind:value={form.item} list="edge-items" required />
 					<datalist id="edge-items">
-						{#each src?.outputs ?? [] as o (o.id)}<option value={o.item}>
+						{#each src?.outputs ?? [] as o (o.item)}<option value={o.item}>
 								{fmtRate(o.item, o.rate)} produced
 							</option>{/each}
-						{#each dst?.inputs ?? [] as i (i.id)}<option value={i.item}>
+						{#each dst?.inputs ?? [] as i (i.item)}<option value={i.item}>
 								{fmtRate(i.item, i.rate)} needed
 							</option>{/each}
 					</datalist>
@@ -384,7 +397,7 @@
 		border: 1px solid #44484f;
 		padding: 2px 6px;
 	}
-	.flow-wrap :global(.svelte-flow__node-factory) {
+	.flow-wrap :global(.svelte-flow__node-entity) {
 		padding: 0;
 		border: none;
 		background: none;

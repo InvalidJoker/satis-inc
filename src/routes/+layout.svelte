@@ -4,18 +4,30 @@
 	import { page } from '$app/state';
 	import { connectLive, live } from '#lib/live.svelte.ts';
 	import { ITEMS, fmt } from '#lib/data/items.ts';
+	import {
+		ChevronsLeft,
+		ChevronsRight,
+		Factory,
+		LayoutDashboard,
+		Map as MapIcon,
+		Network,
+		Radiation,
+		TrainFront,
+		Zap
+	} from '@lucide/svelte';
+	import Inspector from '#lib/components/Inspector.svelte';
 	import type { LayoutProps } from './$types';
 
 	let { children, data }: LayoutProps = $props();
 
 	const nav = [
-		{ href: '/', label: 'Overview', icon: '◆' },
-		{ href: '/factories', label: 'Factories', icon: '▣' },
-		{ href: '/graph', label: 'Logistics graph', icon: '⬡' },
-		{ href: '/power', label: 'Power', icon: 'ϟ' },
-		{ href: '/nuclear', label: 'Nuclear', icon: '☢' },
-		{ href: '/map', label: 'World map', icon: '⌖' },
-		{ href: '/trains', label: 'Trains', icon: '⛟' }
+		{ href: '/', label: 'Overview', icon: LayoutDashboard },
+		{ href: '/factories', label: 'Factories', icon: Factory },
+		{ href: '/graph', label: 'Logistics graph', icon: Network },
+		{ href: '/power', label: 'Power', icon: Zap },
+		{ href: '/nuclear', label: 'Nuclear', icon: Radiation },
+		{ href: '/map', label: 'World map', icon: MapIcon },
+		{ href: '/trains', label: 'Trains', icon: TrainFront }
 	];
 
 	const active = (href: string) =>
@@ -64,12 +76,12 @@
 			title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
 			aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
 		>
-			{collapsed ? '»' : '«'}
+			{#if collapsed}<ChevronsRight size={18} />{:else}<ChevronsLeft size={18} />{/if}
 		</button>
 		<nav>
 			{#each nav as n (n.href)}
 				<a href={n.href} class:active={active(n.href)} title={collapsed ? n.label : undefined}>
-					<span class="ico">{n.icon}</span>
+					<n.icon class="ico" size={18} strokeWidth={2} />
 					<span class="label-text">{n.label}</span>
 				</a>
 			{/each}
@@ -106,6 +118,8 @@
 		{@render children()}
 	</main>
 </div>
+
+<Inspector />
 
 <style>
 	.shell {
@@ -248,9 +262,8 @@
 		background: linear-gradient(90deg, var(--orange-glow), transparent);
 		color: var(--orange);
 	}
-	.ico {
-		width: 1.2rem;
-		text-align: center;
+	:global(.ico) {
+		flex-shrink: 0;
 	}
 	.grid-power {
 		margin: 0 0.8rem 0.8rem;

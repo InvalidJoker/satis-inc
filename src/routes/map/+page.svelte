@@ -18,6 +18,9 @@
 	import { MAP_BOUNDS, fromLatLng, toLatLng } from '#lib/map.ts';
 	import { imageTileLayer } from '#lib/map-tiles.ts';
 	import ItemIcon from '#lib/components/ItemIcon.svelte';
+	import { KIND_LABEL } from '#lib/entities.ts';
+	import { kindSvg } from '#lib/entity-icons.ts';
+	import { inspect, inspector } from '#lib/inspector.svelte.ts';
 	import ItemLabel from '#lib/components/ItemLabel.svelte';
 	import type { PageProps } from './$types';
 
@@ -32,17 +35,13 @@
 		Object.fromEntries(resources.map((r) => [r, !initial || r === initial]))
 	);
 	let purity = $state({ impure: true, normal: true, pure: true });
-	let layers = $state({ nodes: true, factories: true, stations: true, lines: true });
+	let layers = $state({ nodes: true, entities: true, stations: true, lines: true });
 	let onlyFree = $state(false);
 
 	/* Selection and modes */
-	type Selected =
-		| { kind: 'node'; id: string }
-		| { kind: 'factory'; id: string }
-		| { kind: 'station'; id: string }
-		| null;
+	type Selected = { kind: 'node'; id: string } | { kind: 'station'; id: string } | null;
 	let selected = $state<Selected>(null);
-	let mode = $state<'select' | 'placeFactory' | 'addStation' | 'moveStation'>('select');
+	let mode = $state<'select' | 'place' | 'addStation' | 'moveStation'>('select');
 	let placeId = $state('');
 	let pending = $state<{ x: number; y: number } | null>(null);
 	let cursor = $state<{ x: number; y: number } | null>(null);
@@ -141,7 +140,7 @@
 				paddingTopLeft: [toolsOpen ? 344 : 8, 8],
 				paddingBottomRight: [8, 8]
 			});
-			for (const k of ['grid', 'nodes', 'claims', 'lines', 'stations', 'factories']) {
+			for (const k of ['grid', 'nodes', 'claims', 'lines', 'stations', 'entities']) {
 				groups[k] = L.layerGroup().addTo(m);
 			}
 			m.on('click', (e: Leaflet.LeafletMouseEvent) =>
@@ -158,6 +157,19 @@
 				pendingMove = e.latlng;
 			});
 			map = m;
+			// Deep links from the inspector: ?focus=<entity> or ?node=<node>.
+			const focusId = page.url.searchParams.get('focus');
+			const nodeId = page.url.searchParams.get('node');
+			const e = data.entities.find((x) => x.id === focusId);
+			const n = nodeId ? NODE_BY_ID.get(nodeId) : undefined;
+			if (e?.map) {
+				m.setView(toLatLng(e.map.x, e.map.y), 1);
+				inspect(e.id);
+			} else if (n) {
+				m.setView(toLatLng(n.x, n.y), 1);
+				selected = { kind: 'node', id: n.id };
+				inspect(null);
+			}
 		});
 		return () => {
 			disposed = true;
@@ -166,9 +178,10 @@
 	});
 
 	function onMapClick(pos: { x: number; y: number }) {
-		if (mode === 'placeFactory' && placeId) {
-			post('placeFactory', { id: placeId, x: pos.x, y: pos.y });
-			selected = { kind: 'factory', id: placeId };
+		if (mode === 'place' && placeId) {
+			place(placeId, pos);
+			inspect(placeId);
+			placeId = '';
 			mode = 'select';
 		} else if (mode === 'addStation') {
 			pending = pos;
@@ -177,6 +190,7 @@
 			mode = 'select';
 		} else if (mode === 'select') {
 			selected = null;
+			inspect(null);
 		}
 	}
 
@@ -260,40 +274,40 @@
 				})
 				.on('click', (e) => {
 					L.DomEvent.stop(e);
-					if (mode === 'select') selected = { kind: 'node', id: n.id };
+					if (mode === 'select') ((selected = { kind: 'node', id: n.id }), inspect(null));
 				})
 				.addTo(g);
 		}
 	});
 
-	// Factories.
+	// Factories and plants.
 	$effect(() => {
 		if (!map) return;
-		const g = groups.factories;
+		const g = groups.entities;
 		g.clearLayers();
-		if (!layers.factories) return;
-		for (const f of data.factories) {
-			if (f.mapX === null || f.mapY === null) continue;
-			const pos = toLatLng(f.mapX, f.mapY);
+		if (!layers.entities) return;
+		for (const e of data.entities) {
+			if (!e.map) continue;
+			const pos = toLatLng(e.map.x, e.map.y);
 			const icon = L.divIcon({
 				className: '',
-				html: `<div class="map-factory ${f.status} ${selected?.kind === 'factory' && selected.id === f.id ? 'sel' : ''}"><span>▣</span><b>${escapeHtml(f.name)}</b></div>`,
+				html: `<div class="map-entity ${e.kind} ${e.status ?? ''} ${inspector.id === e.id ? 'sel' : ''}"><span>${kindSvg(e.kind)}</span><b>${escapeHtml(e.name)}</b></div>`,
 				iconSize: [0, 0]
 			});
 			L.marker(pos, { icon, draggable: mode === 'select' })
-				.on('click', (e) => {
-					L.DomEvent.stop(e);
-					selected = { kind: 'factory', id: f.id };
+				.on('click', (ev) => {
+					L.DomEvent.stop(ev);
+					selected = null;
+					inspect(e.id);
 				})
-				.on('dragend', (e) => {
-					const ll = (e.target as Leaflet.Marker).getLatLng();
-					const p = fromLatLng(ll.lat, ll.lng);
-					post('placeFactory', { id: f.id, x: p.x, y: p.y });
+				.on('dragend', (ev) => {
+					const ll = (ev.target as Leaflet.Marker).getLatLng();
+					place(e.id, fromLatLng(ll.lat, ll.lng));
 				})
 				.addTo(g);
-			// Lines from the factory to the nodes it extracts from.
+			// Lines to the nodes it extracts from.
 			for (const c of data.claims) {
-				if (!c.factoryIds.includes(f.id)) continue;
+				if (!c.factoryIds.includes(e.id)) continue;
 				const n = NODE_BY_ID.get(c.nodeId);
 				if (n)
 					L.polyline([pos, toLatLng(n.x, n.y)], {
@@ -336,7 +350,7 @@
 			L.marker(toLatLng(s.x, s.y), { icon })
 				.on('click', (e) => {
 					L.DomEvent.stop(e);
-					if (mode === 'select') selected = { kind: 'station', id: s.id };
+					if (mode === 'select') ((selected = { kind: 'station', id: s.id }), inspect(null));
 				})
 				.addTo(groups.stations);
 		}
@@ -355,13 +369,14 @@
 		})[t];
 
 	let selNode = $derived(selected?.kind === 'node' ? NODE_BY_ID.get(selected.id) : undefined);
-	let selFactory = $derived(
-		selected?.kind === 'factory' ? data.factories.find((f) => f.id === selected!.id) : undefined
-	);
 	let selStation = $derived(
 		selected?.kind === 'station' ? data.stations.find((s) => s.id === selected!.id) : undefined
 	);
-	let factoryName = $derived(new Map(data.factories.map((f) => [f.id, f.name])));
+	let factories = $derived(data.entities.filter((e) => e.kind === 'factory'));
+	let entityName = $derived(new Map(data.entities.map((e) => [e.id, e.name])));
+	const kindOf = (id: string) => data.entities.find((e) => e.id === id)?.kind ?? 'factory';
+	const place = (id: string, p: { x: number | string; y: number | string }) =>
+		post('place', { id, kind: kindOf(id), x: p.x, y: p.y });
 
 	let claimChoice = $state('');
 	let claimClock = $state(100);
@@ -376,7 +391,7 @@
 	function focus(x: number, y: number) {
 		map?.setView(toLatLng(x, y), Math.max(map.getZoom(), 0));
 	}
-	let unplaced = $derived(data.factories.filter((f) => f.mapX === null));
+	let unplaced = $derived(data.entities.filter((e) => !e.map));
 
 	// Remembered per browser.
 	let toolsOpen = $state(true);
@@ -420,36 +435,44 @@
 						</button>
 					</div>
 					<label>
-						Place factory
+						Place on map
 						<select
 							bind:value={placeId}
 							onchange={() => {
-								mode = placeId ? 'placeFactory' : 'select';
+								mode = placeId ? 'place' : 'select';
 							}}
 						>
-							<option value="">Choose a factory, then click the map</option>
-							{#each data.factories as f (f.id)}
-								<option value={f.id}>{f.name}{f.mapX === null ? '' : ' (move)'}</option>
+							<option value="">Choose, then click the map</option>
+							{#each ['factory', 'power', 'nuclear'] as const as k (k)}
+								<optgroup label={KIND_LABEL[k]}>
+									{#each data.entities.filter((e) => e.kind === k) as e (e.id)}
+										<option value={e.id}>{e.name}{e.map ? ' (move)' : ''}</option>
+									{/each}
+								</optgroup>
 							{/each}
 						</select>
 					</label>
 					{#if mode !== 'select'}
 						<div class="alert">
-							{mode === 'placeFactory'
-								? 'Click the map to place the factory.'
+							{mode === 'place'
+								? 'Click the map to place it.'
 								: mode === 'addStation'
 									? 'Click the map where the station goes.'
 									: 'Click the new station position.'}
 						</div>
 					{/if}
 					{#if unplaced.length}
-						<div class="muted small">{unplaced.length} factories not on the map yet.</div>
+						<div class="muted small">
+							{unplaced.length} factories and plants not on the map yet.
+						</div>
 					{/if}
 
 					<h3>Layers</h3>
 					<div class="checks">
 						<label><input type="checkbox" bind:checked={layers.nodes} /> Resource nodes</label>
-						<label><input type="checkbox" bind:checked={layers.factories} /> Factories</label>
+						<label>
+							<input type="checkbox" bind:checked={layers.entities} /> Factories and plants
+						</label>
 						<label><input type="checkbox" bind:checked={layers.stations} /> Train stations</label>
 						<label><input type="checkbox" bind:checked={layers.lines} /> Train lines</label>
 						<label><input type="checkbox" bind:checked={onlyFree} /> Only unused nodes</label>
@@ -535,7 +558,7 @@
 						Serves factory
 						<select name="factoryId">
 							<option value="">None</option>
-							{#each data.factories as f (f.id)}<option value={f.id}>{f.name}</option>{/each}
+							{#each factories as f (f.id)}<option value={f.id}>{f.name}</option>{/each}
 						</select>
 					</label>
 					<div class="row">
@@ -548,14 +571,14 @@
 
 		{#snippet feeds(ids: string[])}
 			<fieldset class="checks feeds">
-				<legend>Feeds factories</legend>
-				{#each data.factories as f (f.id)}
+				<legend>Feeds</legend>
+				{#each data.entities as f (f.id)}
 					<label>
 						<input type="checkbox" name="factoryId" value={f.id} checked={ids.includes(f.id)} />
 						{f.name}
 					</label>
 				{:else}
-					<span class="muted small">No factories yet.</span>
+					<span class="muted small">No factories or plants yet.</span>
 				{/each}
 			</fieldset>
 		{/snippet}
@@ -669,63 +692,6 @@
 					{/if}
 				</div>
 			</div>
-		{:else if selFactory}
-			{@const claims = data.claims.filter((c) => c.factoryIds.includes(selFactory.id))}
-			<div class="float panel">
-				<header>
-					<h2>{selFactory.name}</h2>
-					<span class="badge {selFactory.status}">{selFactory.status}</span>
-					<button class="icon-btn" onclick={() => (selected = null)} title="Close">✕</button>
-				</header>
-				<div class="body stack">
-					{#if selFactory.mapX !== null && selFactory.mapY !== null}
-						<div class="muted small">
-							X {fmt(selFactory.mapX / 100, 0)} m · Y {fmt(selFactory.mapY / 100, 0)} m · drag the marker
-							to move it
-						</div>
-					{/if}
-					{#if selFactory.outputs.length}
-						<div>
-							{#each selFactory.outputs as o (o.item)}<div class="row small">
-									<ItemLabel item={o.item} size={18} /><span class="spacer"></span><span
-										class="num orange"
-									>
-										{fmt(o.rate)}/min
-									</span>
-								</div>{/each}
-						</div>
-					{/if}
-					<h3>Extraction</h3>
-					{#each claims as c (c.id)}
-						{@const n = NODE_BY_ID.get(c.nodeId)}
-						<div class="row small">
-							{#if n}<ItemIcon item={n.r} size={18} />{/if}
-							<button
-								class="link"
-								onclick={() => ((selected = { kind: 'node', id: c.nodeId }), n && focus(n.x, n.y))}
-							>
-								{n ? itemName(n.r) : c.nodeId}
-							</button>
-							<span class="muted">{n?.p}</span><span class="spacer"></span>
-							<span class="num">{fmt(claimRate(c))}/min</span>
-						</div>
-					{:else}
-						<div class="muted small">No nodes assigned. Click a node and pick this factory.</div>
-					{/each}
-					<div class="row">
-						<a class="btn ghost" href="/factories/{selFactory.id}">Open factory</a>
-						<button
-							class="btn ghost danger"
-							onclick={() => (
-								post('placeFactory', { id: selFactory.id, x: '', y: '' }),
-								(selected = null)
-							)}
-						>
-							Remove from map
-						</button>
-					</div>
-				</div>
-			</div>
 		{:else if selStation}
 			{@const lines = data.lines.filter((l) => l.stops.some((s) => s.stationId === selStation.id))}
 			<div class="float panel">
@@ -736,7 +702,7 @@
 				<div class="body stack">
 					{#if selStation.factoryId}<div>
 							Serves <a href="/factories/{selStation.factoryId}">
-								{factoryName.get(selStation.factoryId)}
+								{entityName.get(selStation.factoryId)}
 							</a>
 						</div>{/if}
 					<h3>Lines</h3>
@@ -915,7 +881,7 @@
 		color: var(--text);
 		border-color: var(--line);
 	}
-	.map-wrap :global(.map-factory),
+	.map-wrap :global(.map-entity),
 	.map-wrap :global(.map-station) {
 		position: absolute;
 		transform: translate(-50%, -50%);
@@ -925,7 +891,7 @@
 		white-space: nowrap;
 		pointer-events: auto;
 	}
-	.map-wrap :global(.map-factory span) {
+	.map-wrap :global(.map-entity span) {
 		display: grid;
 		place-items: center;
 		width: 22px;
@@ -935,22 +901,28 @@
 		border: 2px solid #1b1307;
 		font-size: 13px;
 	}
-	.map-wrap :global(.map-factory.planned span) {
+	.map-wrap :global(.map-entity.power span) {
+		background: var(--fluid);
+	}
+	.map-wrap :global(.map-entity.nuclear span) {
+		background: var(--nuke);
+	}
+	.map-wrap :global(.map-entity.planned span) {
 		background: var(--panel-3);
 		color: var(--orange);
 		border-color: var(--orange);
 	}
-	.map-wrap :global(.map-factory.building span) {
+	.map-wrap :global(.map-entity.building span) {
 		background: var(--warn);
 	}
-	.map-wrap :global(.map-factory.offline span) {
+	.map-wrap :global(.map-entity.offline span) {
 		background: var(--bad);
 	}
-	.map-wrap :global(.map-factory.sel span),
+	.map-wrap :global(.map-entity.sel span),
 	.map-wrap :global(.map-station.sel span) {
 		outline: 3px solid #fff;
 	}
-	.map-wrap :global(.map-factory b),
+	.map-wrap :global(.map-entity b),
 	.map-wrap :global(.map-station b) {
 		font-family: var(--font-head);
 		font-size: 12px;
