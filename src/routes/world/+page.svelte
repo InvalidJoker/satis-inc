@@ -3,16 +3,9 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { Factory, MapPin, Radiation, Zap } from '@lucide/svelte';
-	import {
-		ENTITY_KINDS,
-		FACTORY_STATUSES,
-		FUELS,
-		POWER_KINDS,
-		type EntityKind
-	} from '#lib/domain.ts';
+	import { ENTITY_KINDS, FACTORY_STATUSES, POWER_KINDS, type EntityKind } from '#lib/domain.ts';
 	import { itemName } from '#lib/data/game/index.ts';
 	import { fmt } from '#lib/data/items.ts';
-	import { FUEL_SPECS } from '#lib/data/nuclear.ts';
 	import { GENERATORS, KIND_LABELS } from '#lib/data/power.ts';
 	import { KIND_LABEL } from '#lib/entities.ts';
 	import { factoryBalance, factoryState } from '#lib/factory-calc.ts';
@@ -23,7 +16,7 @@
 	let { data, form }: PageProps = $props();
 
 	const ICON = { factory: Factory, power: Zap, nuclear: Radiation };
-	const PLURAL = { factory: 'Factories', power: 'Power plants', nuclear: 'Nuclear plants' };
+	const PLURAL = { factory: 'Factories', power: 'Power plants', nuclear: 'Nuclear' };
 
 	// Filters live in the URL so links like /world?kind=nuclear work.
 	let kind = $derived(page.url.searchParams.get('kind') as EntityKind | null);
@@ -214,22 +207,8 @@
 					<button class="btn">Create power plant</button>
 				</form>
 			{:else}
-				<form method="POST" action="?/nuclear" use:enhance class="stack">
-					<label>Name <input name="name" required placeholder="e.g. Reactor row A" /></label>
-					<label>Location <input name="location" placeholder="e.g. Swamp lake" /></label>
-					<div class="form-row">
-						<label>
-							Fuel
-							<select name="fuel">
-								{#each FUELS as f (f)}<option value={f}>{FUEL_SPECS[f].label}</option>{/each}
-							</select>
-						</label>
-						<label class="narrow">
-							Reactors <input name="reactors" type="number" min="1" value="4" />
-						</label>
-					</div>
-					<button class="btn">Create nuclear plant</button>
-				</form>
+				<div class="muted">There is one nuclear plant with the whole fuel cycle.</div>
+				<a class="btn" href="/nuclear">Open nuclear plant</a>
 			{/if}
 		</div>
 	</div>

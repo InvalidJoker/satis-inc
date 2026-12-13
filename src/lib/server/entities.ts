@@ -2,11 +2,12 @@ import { eq, or } from 'drizzle-orm';
 import { itemName } from '#lib/data/game/index.ts';
 import { GENERATORS } from '#lib/data/power.ts';
 import { ports, type Entity } from '#lib/entities.ts';
-import { computePlants } from '#lib/nuclear-calc.ts';
+import { computePlant } from '#lib/nuclear-calc.ts';
 import { computePowerPlant } from '#lib/power-calc.ts';
 import { db } from './db';
 import { claimFactory, connection } from './db/schema';
-import { loadPlants, loadPowerPlants, loadWorld } from './repo';
+import { pickRecipes } from '#lib/production/recipes.ts';
+import { loadNuclear, loadPowerPlants, loadUnlocked, loadWorld } from './repo';
 
 const xy = (x: number | null, y: number | null) => (x === null || y === null ? null : { x, y });
 const named = (raw: Record<string, number>) =>
@@ -14,8 +15,13 @@ const named = (raw: Record<string, number>) =>
 
 /** Factories and plants with their inputs, outputs and power, plus all supply lines. */
 export async function loadEntities() {
-	const [world, plants, power] = await Promise.all([loadWorld(), loadPlants(), loadPowerPlants()]);
-	const nuclear = computePlants(plants);
+	const [world, plant, power, unlocked] = await Promise.all([
+		loadWorld(),
+		loadNuclear(),
+		loadPowerPlants(),
+		loadUnlocked()
+	]);
+	const recipes = pickRecipes(unlocked);
 
 	const entities: Entity[] = [
 		...world.factories.map((f): Entity => ({
@@ -34,7 +40,7 @@ export async function loadEntities() {
 			href: `/factories/${f.id}`
 		})),
 		...power.map((p): Entity => {
-			const r = computePowerPlant(p);
+			const r = computePowerPlant(p, recipes);
 			const inputs = r.chain ? named(r.chain.raw) : [{ item: itemName(r.fuel), rate: r.fuelRate }];
 			return {
 				kind: 'power',
@@ -52,27 +58,31 @@ export async function loadEntities() {
 				href: `/power/${p.id}`
 			};
 		}),
-		...plants.map((p): Entity => {
-			const r = nuclear.get(p.id)!;
-			const waste = r.waste ? r.waste.produced - r.waste.recycled : 0;
-			return {
-				kind: 'nuclear',
-				id: p.id,
-				name: p.name,
-				status: null,
-				summary: `${p.reactors} × ${p.fuel} reactor`,
-				location: p.location,
-				inputs: ports([...named(r.chain.raw), { item: 'Water', rate: r.water }]),
-				outputs: r.waste ? ports([{ item: itemName(r.waste.item), rate: waste }]) : [],
-				powerMw: r.powerMw,
-				usesMw: r.consumptionMw,
-				pos: xy(p.posX, p.posY),
-				map: xy(p.mapX, p.mapY),
-				href: `/nuclear/${p.id}`
-			};
-		})
+		...[plant]
+			.filter((p) => p !== null)
+			.map((p): Entity => {
+				const r = computePlant(p, recipes);
+				const built = r.tiers.filter((t) => t.built > 0);
+				return {
+					kind: 'nuclear',
+					id: p.id,
+					name: p.name,
+					status: null,
+					summary: built.length
+						? `${built.map((t) => `${t.built} ${t.fuel}`).join(' · ')} reactors`
+						: 'No reactors',
+					location: p.location,
+					inputs: ports([...named(r.chain.raw), { item: 'Water', rate: r.water }]),
+					outputs: r.stored ? [{ item: itemName(r.stored.item), rate: r.stored.rate }] : [],
+					powerMw: r.powerMw,
+					usesMw: r.consumptionMw,
+					pos: xy(p.posX, p.posY),
+					map: xy(p.mapX, p.mapY),
+					href: '/nuclear'
+				};
+			})
 	];
-	return { entities, connections: world.connections };
+	return { entities, connections: world.connections, recipes };
 }
 
 /** Remove supply lines and extractor links of a deleted entity. */

@@ -19,11 +19,6 @@ function parse(json: string): Partial<PlantSettings> {
 
 /** Recipe, somersloop and miner choices for a production chain. */
 function chainFrom(raw: Partial<ChainSettings>): ChainSettings {
-	const recipes: Record<string, string> = {};
-	for (const [item, id] of Object.entries(raw.recipes ?? {})) {
-		const r = RECIPE_BY_ID.get(String(id));
-		if (r && r.out.some(([i]) => i === item)) recipes[item] = r.id;
-	}
 	const sloops: Record<string, number> = {};
 	for (const [id, n] of Object.entries(raw.sloops ?? {})) {
 		const r = RECIPE_BY_ID.get(id);
@@ -33,7 +28,6 @@ function chainFrom(raw: Partial<ChainSettings>): ChainSettings {
 	}
 	const d = DEFAULT_CHAIN;
 	return {
-		recipes,
 		sloops,
 		miner: (['miner-mk1', 'miner-mk2', 'miner-mk3'] as const).includes(raw.miner as never)
 			? (raw.miner as ChainSettings['miner'])
@@ -58,10 +52,7 @@ export function sanitizeSettings(json: string): string {
 	const settings: PlantSettings = {
 		...chainFrom(raw),
 		backup,
-		internalFuel: int(raw.internalFuel, 0, 10000, d.internalFuel),
 		internalWaste: int(raw.internalWaste, 0, 100000, d.internalWaste),
-		rodContainers: int(raw.rodContainers, 0, 1000, d.rodContainers),
-		waterBuffers: int(raw.waterBuffers, 0, 1000, d.waterBuffers),
 		powerStorages: int(raw.powerStorages, 0, 10000, d.powerStorages),
 		targetMinutes: int(raw.targetMinutes, 1, 100000, d.targetMinutes)
 	};

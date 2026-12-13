@@ -27,7 +27,7 @@
 	});
 
 	let settingsJson = $derived(JSON.stringify(draft.s));
-	let r = $derived(computePowerPlant({ ...draft, settings: settingsJson }));
+	let r = $derived(computePowerPlant({ ...draft, settings: settingsJson }, data.recipes));
 	let gen = $derived(GENERATORS[draft.kind]);
 	let dirty = $derived(
 		(['name', 'fuel', 'generators', 'clock', 'location', 'notes'] as const).some(
@@ -172,8 +172,6 @@
 			{#if tab === 'build'}
 				<BuildPlan
 					chain={r.chain}
-					onrecipe={(item, id) =>
-						(draft.s = { ...draft.s, recipes: { ...draft.s.recipes, [item]: id } })}
 					onsloops={(id, n) => (draft.s = { ...draft.s, sloops: { ...draft.s.sloops, [id]: n } })}
 				/>
 			{:else if tab === 'extraction'}

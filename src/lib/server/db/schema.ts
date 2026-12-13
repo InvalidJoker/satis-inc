@@ -1,5 +1,11 @@
 import { integer, primaryKey, real, sqliteTable, text } from 'drizzle-orm/sqlite-core';
-import { FACTORY_STATUSES, FUELS, POWER_KINDS, TRANSPORTS } from '../../domain';
+import {
+	FACTORY_STATUSES,
+	PLUTONIUM_WASTE,
+	POWER_KINDS,
+	TRANSPORTS,
+	URANIUM_WASTE
+} from '../../domain';
 
 const id = () =>
 	text('id')
@@ -60,11 +66,11 @@ export const connection = sqliteTable('connection', {
 export const nuclearPlant = sqliteTable('nuclear_plant', {
 	id: id(),
 	name: text('name').notNull(),
-	fuel: text('fuel', { enum: FUELS }).notNull().default('uranium'),
-	reactors: integer('reactors').notNull().default(1),
+	/** Uranium reactors; plutonium and ficsonium reactors follow from the waste. */
+	reactors: integer('reactors').notNull().default(0),
 	clock: real('clock').notNull().default(100),
-	/** Plant of the next fuel tier that receives this plant's leftover waste. */
-	wasteTargetId: text('waste_target_id'),
+	uraniumWaste: text('uranium_waste', { enum: URANIUM_WASTE }).notNull().default('plutonium'),
+	plutoniumWaste: text('plutonium_waste', { enum: PLUTONIUM_WASTE }).notNull().default('ficsonium'),
 	containers: integer('containers').notNull().default(0),
 	containerCapacity: integer('container_capacity').notNull().default(24000),
 	location: text('location').notNull().default(''),
@@ -78,15 +84,6 @@ export const nuclearPlant = sqliteTable('nuclear_plant', {
 	mapX: real('map_x'),
 	mapY: real('map_y'),
 	createdAt: createdAt()
-});
-
-export const wasteReservation = sqliteTable('waste_reservation', {
-	id: id(),
-	plantId: text('plant_id')
-		.notNull()
-		.references(() => nuclearPlant.id, { onDelete: 'cascade' }),
-	label: text('label').notNull(),
-	rate: real('rate').notNull()
 });
 
 /** Fuel, coal and biomass power plants. */
@@ -177,9 +174,13 @@ export type FactoryLink = typeof factoryLink.$inferSelect;
 export type FactoryItem = typeof factoryItem.$inferSelect;
 export type Connection = typeof connection.$inferSelect;
 export type NuclearPlant = typeof nuclearPlant.$inferSelect;
-export type WasteReservation = typeof wasteReservation.$inferSelect;
 export type PowerPlant = typeof powerPlant.$inferSelect;
 export type NodeClaim = typeof nodeClaim.$inferSelect;
 export type TrainStation = typeof trainStation.$inferSelect;
 export type TrainLine = typeof trainLine.$inferSelect;
 export type TrainStop = typeof trainStop.$inferSelect;
+
+/** Alternate recipes unlocked in the game; build plans may use these. */
+export const unlockedRecipe = sqliteTable('unlocked_recipe', {
+	recipeId: text('recipe_id').primaryKey()
+});

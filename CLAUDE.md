@@ -20,7 +20,7 @@ Satisfactory world manager. SvelteKit 3 (Svelte 5 runes), TypeScript, Drizzle + 
 
 ## Entities
 
-Factories, power plants and nuclear plants are entities (`src/lib/entities.ts`), loaded with their inputs, outputs and power by `src/lib/server/entities.ts` in the root layout. The graph, the map and the shared inspector (`Inspector.svelte`, opened with `inspect(id)`) all use them. Supply lines and extractor links point to any entity id without foreign keys; call `unlinkEntity` when deleting one. `/world` lists and creates them; each kind keeps its editor page (`/factories/[id]`, `/power/[id]`, `/nuclear/[id]`). Ctrl/⌘K search is `Search.svelte`. Train supply lines can name a train line (`connection.line_id`).
+Factories, power plants and nuclear plants are entities (`src/lib/entities.ts`), loaded with their inputs, outputs and power by `src/lib/server/entities.ts` in the root layout. The graph, the map and the shared inspector (`Inspector.svelte`, opened with `inspect(id)`) all use them. Supply lines and extractor links point to any entity id without foreign keys; call `unlinkEntity` when deleting one. `/world` lists and creates them; each kind keeps its editor page (`/factories/[id]`, `/power/[id]`, `/nuclear`). There is one nuclear plant (created on first visit): uranium reactors are set, plutonium and ficsonium reactors follow from the waste modes (`computePlant`). Ctrl/⌘K search is `Search.svelte`. Train supply lines can name a train line (`connection.line_id`).
 
 ## Live updates
 
@@ -30,6 +30,7 @@ SSE on `/live` (`src/lib/server/live.ts`). `src/hooks.server.ts` broadcasts afte
 
 - Nuclear: `src/lib/data/nuclear.ts` (verify against satisfactory.wiki.gg before changing).
 - Calculations are pure functions: `nuclear-calc.ts`, `power-calc.ts`, `factory-calc.ts`, `production/solver.ts`, `production/plan.ts`.
+- Alternates: unlocked ones are ticked on `/settings` (`unlocked_recipe`); `pickRecipes` uses, per item, the one needing the fewest raw resources. Plants don't pick recipes.
 - Recipes: `src/lib/data/game/recipes.json` (greeny/SatisfactoryTools, via `scripts/trim-game-data.py`). Nodes: `nodes.json` (rockfactory/satisfactory-logistics). Never use SCIM (satisfactory-calculator.com) data or tiles.
 - Icons load from satisfactory.wiki.gg at runtime; the world map is proxied by `/map/world.webp`. Never bundle them. Map coordinates are Unreal cm (`src/lib/map.ts`).
 

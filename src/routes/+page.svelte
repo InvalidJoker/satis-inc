@@ -3,7 +3,7 @@
 	import { FUEL_SPECS } from '#lib/data/nuclear.ts';
 	import { itemName } from '#lib/data/game/index.ts';
 	import { factoryBalance, itemState } from '#lib/factory-calc.ts';
-	import { computePlants } from '#lib/nuclear-calc.ts';
+	import { computePlant } from '#lib/nuclear-calc.ts';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -41,9 +41,7 @@
 		return [...m.entries()].sort((a, b) => a[0].localeCompare(b[0]));
 	});
 
-	let nuclear = $derived([...computePlants(data.plants).values()]);
-	let nuclearMw = $derived(nuclear.reduce((s, r) => s + r.netMw, 0));
-	let reactors = $derived(nuclear.reduce((s, r) => s + r.plant.reactors, 0));
+	let nuclear = $derived(data.plant ? computePlant(data.plant, data.recipes) : null);
 	let online = $derived(data.factories.filter((f) => f.status === 'online').length);
 </script>
 
@@ -69,8 +67,8 @@
 	</div>
 	<div class="stat" style="border-left-color: var(--nuke)">
 		<div class="label">Nuclear net output</div>
-		<div class="value">{fmt(nuclearMw, 0)} MW</div>
-		<div class="sub">{reactors} reactors in {data.plants.length} plants</div>
+		<div class="value">{fmt(nuclear?.netMw ?? 0, 0)} MW</div>
+		<div class="sub">{nuclear?.reactors ?? 0} reactors</div>
 	</div>
 	<div class="stat" style="border-left-color: {deficits.length ? 'var(--bad)' : 'var(--good)'}">
 		<div class="label">Logistics</div>
@@ -98,14 +96,13 @@
 					<span class="num">{fmtRate(o.item, o.over)}</span> more {o.item} than it produces
 				</div>
 			{/each}
-			{#each nuclear.filter((r) => r.feed && r.feed.supplied + 1e-6 < r.feed.demand) as r (r.plant.id)}
+			{#if nuclear?.stored && nuclear.storage.capacity === 0}
 				<div class="alert bad">
-					<a href="/nuclear/{r.plant.id}"><strong>{r.plant.name}</strong></a> lacks
-					<span class="num">{fmt(r.feed!.demand - r.feed!.supplied)}/min</span> of {itemName(
-						r.feed!.item
-					)}
+					<a href="/nuclear"><strong>Nuclear plant</strong></a> sends
+					<span class="num">{fmt(nuclear.stored.rate)}/min</span> of {itemName(nuclear.stored.item)}
+					to storage but has no containers
 				</div>
-			{/each}
+			{/if}
 			{#if deficits.length === 0 && overbooked.length === 0}
 				<div class="alert good">All planned factory inputs are covered by supply lines.</div>
 			{/if}
@@ -145,22 +142,26 @@
 
 	<div class="panel">
 		<header>
-			<h2>Nuclear plants</h2>
-			<a href="/world?kind=nuclear" class="btn ghost small">Open</a>
+			<h2>Nuclear plant</h2>
+			<a href="/nuclear" class="btn ghost small">Open</a>
 		</header>
-		{#if nuclear.length === 0}
-			<div class="empty">No nuclear plants planned.</div>
+		{#if !nuclear || nuclear.reactors === 0}
+			<div class="empty">No reactors planned.</div>
 		{:else}
 			<table>
 				<tbody>
-					{#each nuclear as r (r.plant.id)}
+					{#each nuclear.tiers.filter((t) => t.built > 0) as t (t.fuel)}
 						<tr>
-							<td><a href="/nuclear/{r.plant.id}">{r.plant.name}</a></td>
-							<td><span class="badge {r.plant.fuel}">{FUEL_SPECS[r.plant.fuel].label}</span></td>
-							<td class="r num">{r.plant.reactors} × {fmt(r.plant.clock, 1)}%</td>
-							<td class="r num">{fmt(r.netMw, 0)} MW</td>
+							<td><span class="badge {t.fuel}">{FUEL_SPECS[t.fuel].label}</span></td>
+							<td class="r num">{t.built} × {fmt(nuclear.plant.clock, 1)}%</td>
+							<td class="r num">{fmt(t.powerMw, 0)} MW</td>
 						</tr>
 					{/each}
+					<tr>
+						<td>Net after supply chain</td>
+						<td></td>
+						<td class="r num">{fmt(nuclear.netMw, 0)} MW</td>
+					</tr>
 				</tbody>
 			</table>
 		{/if}

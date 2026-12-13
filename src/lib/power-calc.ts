@@ -53,7 +53,10 @@ export function parseChain(json: string | null | undefined): ChainSettings {
 	}
 }
 
-export function computePowerPlant(p: PowerPlantInput): PowerResult {
+export function computePowerPlant(
+	p: PowerPlantInput,
+	recipes: Record<string, string> = {}
+): PowerResult {
 	const settings = parseChain(p.settings);
 	const gen = GENERATORS[p.kind];
 	const fuel = fuelFor(p.kind, p.fuel);
@@ -66,7 +69,9 @@ export function computePowerPlant(p: PowerPlantInput): PowerResult {
 
 	// Only fuel plants get a production chain.
 	const chain =
-		p.kind === 'fuel' && !RAW.has(fuel.item) ? solve({ [fuel.item]: fuelRate }, settings) : null;
+		p.kind === 'fuel' && !RAW.has(fuel.item)
+			? solve({ [fuel.item]: fuelRate }, { ...settings, recipes })
+			: null;
 	const extraction = chain ? extractionFor(chain.raw, settings) : [];
 	const consumptionMw =
 		(chain?.powerMw ?? 0) +

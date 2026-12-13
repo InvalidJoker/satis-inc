@@ -8,6 +8,14 @@ export type Transport = (typeof TRANSPORTS)[number];
 export const FUELS = ['uranium', 'plutonium', 'ficsonium'] as const;
 export type Fuel = (typeof FUELS)[number];
 
+/** Where uranium waste goes: plutonium reactors, plutonium rods into the AWESOME Sink, or storage. */
+export const URANIUM_WASTE = ['plutonium', 'sink', 'store'] as const;
+export type UraniumWaste = (typeof URANIUM_WASTE)[number];
+
+/** Where plutonium waste goes: ficsonium reactors or storage (it can't be sunk). */
+export const PLUTONIUM_WASTE = ['ficsonium', 'store'] as const;
+export type PlutoniumWaste = (typeof PLUTONIUM_WASTE)[number];
+
 /** Non-nuclear power plant kinds. */
 export const POWER_KINDS = ['fuel', 'coal', 'biomass'] as const;
 export type PowerKind = (typeof POWER_KINDS)[number];

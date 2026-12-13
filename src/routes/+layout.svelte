@@ -11,7 +11,8 @@
 		List,
 		Map as MapIcon,
 		Network,
-		TrainFront
+		TrainFront,
+		Settings
 	} from '@lucide/svelte';
 	import Inspector from '#lib/components/Inspector.svelte';
 	import Search from '#lib/components/Search.svelte';
@@ -24,7 +25,8 @@
 		{ href: '/world', label: 'World', icon: List },
 		{ href: '/graph', label: 'Logistics graph', icon: Network },
 		{ href: '/map', label: 'World map', icon: MapIcon },
-		{ href: '/trains', label: 'Trains', icon: TrainFront }
+		{ href: '/trains', label: 'Trains', icon: TrainFront },
+		{ href: '/settings', label: 'Settings', icon: Settings }
 	];
 
 	// Editor pages belong to the World list.

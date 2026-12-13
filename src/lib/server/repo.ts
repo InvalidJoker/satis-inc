@@ -24,19 +24,17 @@ export async function loadWorld() {
 export type World = Awaited<ReturnType<typeof loadWorld>>;
 export type WorldFactory = World['factories'][number];
 
-export async function loadPlants() {
-	const [plants, reservations] = await Promise.all([
-		db.select().from(t.nuclearPlant).orderBy(asc(t.nuclearPlant.name)),
-		db.select().from(t.wasteReservation)
-	]);
-	return plants.map((p) => ({
-		...p,
-		createdAt: p.createdAt.getTime(),
-		reservations: reservations.filter((r) => r.plantId === p.id)
-	}));
+/** The one nuclear plant (the oldest row), or null before it is set up. */
+export async function loadNuclear() {
+	const [p] = await db
+		.select()
+		.from(t.nuclearPlant)
+		.orderBy(asc(t.nuclearPlant.createdAt))
+		.limit(1);
+	return p ? { ...p, createdAt: p.createdAt.getTime() } : null;
 }
 
-export type Plant = Awaited<ReturnType<typeof loadPlants>>[number];
+export type Plant = NonNullable<Awaited<ReturnType<typeof loadNuclear>>>;
 
 /* Form helpers */
 
@@ -104,4 +102,9 @@ export async function loadMapData() {
 export async function loadPowerPlants() {
 	const rows = await db.select().from(t.powerPlant).orderBy(asc(t.powerPlant.name));
 	return rows.map((p) => ({ ...p, createdAt: p.createdAt.getTime() }));
+}
+
+/** Unlocked alternate recipe ids. */
+export async function loadUnlocked(): Promise<string[]> {
+	return (await db.select().from(t.unlockedRecipe)).map((r) => r.recipeId);
 }

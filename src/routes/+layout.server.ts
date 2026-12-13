@@ -3,9 +3,14 @@ import { loadMapData } from '#lib/server/repo.ts';
 import type { LayoutServerLoad } from './$types';
 
 export const load: LayoutServerLoad = async () => {
-	const [{ entities, connections }, map] = await Promise.all([loadEntities(), loadMapData()]);
+	const [{ entities, connections, recipes }, map] = await Promise.all([
+		loadEntities(),
+		loadMapData()
+	]);
 	return {
 		entities,
+		/** item -> alternate recipe id picked from unlocked alternates. */
+		recipes,
 		connections,
 		claims: map.claims,
 		stations: map.stations,

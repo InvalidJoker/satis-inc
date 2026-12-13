@@ -5,8 +5,6 @@ import { WATER_EXTRACTOR, transportFor } from '#lib/data/nuclear.ts';
 import type { Solution } from '#lib/production/solver.ts';
 
 export interface ChainSettings {
-	/** item -> recipe id */
-	recipes: Record<string, string>;
 	/** recipe id -> somersloops per machine */
 	sloops: Record<string, number>;
 	/** Miner used for raw ore estimates */
@@ -15,7 +13,6 @@ export interface ChainSettings {
 }
 
 export const DEFAULT_CHAIN: ChainSettings = {
-	recipes: {},
 	sloops: {},
 	miner: 'miner-mk3',
 	minerClock: 100

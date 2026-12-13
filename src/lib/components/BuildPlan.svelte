@@ -1,18 +1,16 @@
 <script lang="ts">
 	import ItemLabel from './ItemLabel.svelte';
 	import { fmt } from '#lib/data/items.ts';
-	import { SLOOP_SLOTS, isLiquid, itemName, recipesFor } from '#lib/data/game/index.ts';
+	import { SLOOP_SLOTS, isLiquid, itemName } from '#lib/data/game/index.ts';
 	import type { Solution } from '#lib/production/solver.ts';
 
 	let {
 		chain,
 		externalLabel = 'external',
-		onrecipe,
 		onsloops
 	}: {
 		chain: Solution;
 		externalLabel?: string;
-		onrecipe: (item: string, recipeId: string) => void;
 		onsloops: (recipeId: string, n: number) => void;
 	} = $props();
 
@@ -29,7 +27,9 @@
 <div class="panel">
 	<header>
 		<h2>Factories to build</h2>
-		<span class="muted">full chain from raw resources, standalone</span>
+		<span class="muted">
+			full chain from raw resources · alternates from <a href="/settings">settings</a>
+		</span>
 	</header>
 	{#if chain.unresolved.length}
 		<div class="alert">
@@ -51,22 +51,10 @@
 			</thead>
 			<tbody>
 				{#each chain.steps as st (st.recipe.id)}
-					{@const main = st.outputs[0][0]}
-					{@const options = recipesFor(main)}
 					{@const slots = SLOOP_SLOTS[st.recipe.machine] ?? 0}
 					<tr>
 						<td>
-							{#if options.length > 1}
-								<select
-									class="compact"
-									value={st.recipe.id}
-									onchange={(e) => onrecipe(main, e.currentTarget.value)}
-								>
-									{#each options as o (o.id)}<option value={o.id}>{o.name}</option>{/each}
-								</select>
-							{:else}
-								{st.recipe.name}
-							{/if}
+							{st.recipe.name}
 							<div class="muted small">tier {st.depth}</div>
 						</td>
 						<td class="nowrap">

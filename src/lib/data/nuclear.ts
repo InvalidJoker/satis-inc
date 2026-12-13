@@ -7,7 +7,6 @@ export const WATER_EXTRACTOR = { rate: 120, mw: 20 };
 export const MAX_CLOCK = 250;
 /** 48 slots x 500 stack size for both waste types. */
 export const DEFAULT_CONTAINER_CAPACITY = 24000;
-export const INDUSTRIAL_CONTAINER_SLOTS = 48;
 
 export interface FuelSpec {
 	label: string;
@@ -17,7 +16,6 @@ export interface FuelSpec {
 	waste: string | null; // item class
 	wasteName: string | null;
 	wastePerMin: number;
-	nextTier: Fuel | null;
 }
 
 export const FUEL_SPECS: Record<Fuel, FuelSpec> = {
@@ -28,8 +26,7 @@ export const FUEL_SPECS: Record<Fuel, FuelSpec> = {
 		rodsPerMin: 0.2,
 		waste: 'Desc_NuclearWaste_C',
 		wasteName: 'Uranium Waste',
-		wastePerMin: 10,
-		nextTier: 'plutonium'
+		wastePerMin: 10
 	},
 	plutonium: {
 		label: 'Plutonium',
@@ -38,8 +35,7 @@ export const FUEL_SPECS: Record<Fuel, FuelSpec> = {
 		rodsPerMin: 0.1,
 		waste: 'Desc_PlutoniumWaste_C',
 		wasteName: 'Plutonium Waste',
-		wastePerMin: 1,
-		nextTier: 'ficsonium'
+		wastePerMin: 1
 	},
 	ficsonium: {
 		label: 'Ficsonium',
@@ -48,20 +44,16 @@ export const FUEL_SPECS: Record<Fuel, FuelSpec> = {
 		rodsPerMin: 1,
 		waste: null,
 		wasteName: null,
-		wastePerMin: 0,
-		nextTier: null
+		wastePerMin: 0
 	}
 };
 
-/** Previous tier whose waste this fuel consumes. */
-export function prevTier(fuel: Fuel): Fuel | null {
-	return (Object.keys(FUEL_SPECS) as Fuel[]).find((f) => FUEL_SPECS[f].nextTier === fuel) ?? null;
-}
+/** AWESOME Sink points per Plutonium Fuel Rod, the only sinkable nuclear item. */
+export const PLUTONIUM_ROD_SINK_POINTS = 153184;
 
 /* Emergency and backup power */
 
 export const POWER_STORAGE = { mwh: 100, chargeMw: 100 };
-export const FLUID_BUFFER = { normal: 400, industrial: 2400 };
 
 export interface BackupSpec {
 	label: string;
@@ -129,32 +121,4 @@ export function transportFor(
 	if (fit) return { kind, tier: fit.name, lines: 1 };
 	const top = tiers[tiers.length - 1];
 	return { kind, tier: top.name, lines: Math.ceil(rate / top.rate - 1e-6) };
-}
-
-/* Radiation (satisfactory.wiki.gg/wiki/Radiation) */
-
-/** Intensity below this deals no damage. */
-export const RAD_SAFE = 0.2;
-/** Damage is capped at this intensity. */
-export const RAD_CAP = 45;
-/** An iodine filter lasts this many seconds at capped intensity. */
-export const FILTER_SECONDS_AT_CAP = 12;
-
-/** Intensity x metres from a point source (activity = count x decay). */
-export function radiationAt(activity: number, metres: number): number {
-	const x = Math.max(0.5, metres);
-	return (activity * Math.exp(-x / 80)) / (4 * Math.PI * x * x);
-}
-
-/** Distance in metres where intensity drops to the threshold. */
-export function radiationDistance(activity: number, threshold: number): number {
-	if (activity <= 0 || radiationAt(activity, 0.5) <= threshold) return 0;
-	let lo = 0.5;
-	let hi = 5000;
-	for (let i = 0; i < 60; i++) {
-		const mid = (lo + hi) / 2;
-		if (radiationAt(activity, mid) > threshold) lo = mid;
-		else hi = mid;
-	}
-	return hi;
 }

@@ -64,6 +64,27 @@
       "when": 1797160293378,
       "tag": "0008_connection_line",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1797161938076,
+      "tag": "0009_drop_nuclear_tiers",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1797161944743,
+      "tag": "0010_nuclear_waste_modes",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1797162390393,
+      "tag": "0011_unlocked_recipes",
+      "breakpoints": true
     }
   ]
 }

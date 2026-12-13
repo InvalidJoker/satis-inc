@@ -1,20 +1,13 @@
-import type { Fuel } from '#lib/domain.ts';
-import { ITEMS, isLiquid } from '#lib/data/game/index.ts';
+import type { Fuel, PlutoniumWaste, UraniumWaste } from '#lib/domain.ts';
+import { isLiquid } from '#lib/data/game/index.ts';
 import {
 	BACKUP_GENERATORS,
-	FILTER_SECONDS_AT_CAP,
-	FLUID_BUFFER,
 	FUEL_SPECS,
-	INDUSTRIAL_CONTAINER_SLOTS,
+	PLUTONIUM_ROD_SINK_POINTS,
 	POWER_STORAGE,
-	RAD_CAP,
-	RAD_SAFE,
 	REACTOR_MW,
 	REACTOR_WATER,
 	WATER_EXTRACTOR,
-	prevTier,
-	radiationAt,
-	radiationDistance,
 	transportFor,
 	type BackupType
 } from '#lib/data/nuclear.ts';
@@ -32,27 +25,19 @@ export type { Extraction, Flow };
 /* Plant settings, stored as JSON on the plant */
 
 export interface PlantSettings extends ChainSettings {
-	/** Rods one reactor holds internally (not on the wiki; adjustable). */
-	internalFuel: number;
 	/** Waste one reactor holds before it stops (not on the wiki; adjustable). */
 	internalWaste: number;
-	/** Industrial storage containers full of fuel rods kept as reserve. */
-	rodContainers: number;
-	/** Industrial fluid buffers on the reactor water line. */
-	waterBuffers: number;
+	/** Power storages on the nuclear facility's own circuit. */
 	powerStorages: number;
+	/** Generators that power the nuclear facility alone when it is cut off. */
 	backup: { type: BackupType; count: number }[];
-	/** Target autonomy in minutes for emergency checks. */
+	/** Minutes a waste or byproduct backup may take before it counts as a risk. */
 	targetMinutes: number;
 }
 
 export const DEFAULT_SETTINGS: PlantSettings = {
-	recipes: {},
 	sloops: {},
-	internalFuel: 50,
 	internalWaste: 500,
-	rodContainers: 0,
-	waterBuffers: 0,
 	powerStorages: 0,
 	backup: [],
 	targetMinutes: 60,
@@ -71,42 +56,65 @@ export function parseSettings(json: string | null | undefined): PlantSettings {
 export interface PlantInput {
 	id: string;
 	name: string;
-	fuel: Fuel;
+	/** Uranium reactors. */
 	reactors: number;
 	clock: number;
-	wasteTargetId: string | null;
+	uraniumWaste: UraniumWaste;
+	plutoniumWaste: PlutoniumWaste;
 	containers: number;
 	containerCapacity: number;
 	settings: string;
-	reservations: { id: string; label: string; rate: number }[];
 }
 
 export type Status = 'ok' | 'warn' | 'bad';
 
-export interface Scenario {
-	id: string;
-	title: string;
+/** Something leaving the plant that stops it when it can't get out. */
+export interface Overflow {
+	item: string;
+	rate: number;
+	destination: string;
+	/** Minutes until reactors or the chain stop once it backs up; 0 when there is no buffer. */
+	minutes: number;
 	detail: string;
-	minutes: number | null;
 	status: Status;
 }
 
-export interface RadSource {
-	label: string;
-	item: string;
-	count: number;
-	activity: number;
-	safeMetres: number;
-	capMetres: number;
-	filterSecondsAt10m: number | null;
+/** Backup power for the nuclear facility alone, cut off from the world grid. */
+export interface Backup {
+	/** Facility load: fuel chain, miners and water extractors. */
+	loadMw: number;
+	backupMw: number;
+	storageMwh: number;
+	/** Minutes power storage covers the gap; null when backup covers the load. */
+	minutes: number | null;
+	blackStartMw: number;
+	status: Status;
+}
+
+/** One fuel tier of the plant. */
+export interface Tier {
+	fuel: Fuel;
+	/** Reactors needed, fractional when waste only covers part of one. */
+	reactors: number;
+	/** Reactors to build. */
+	built: number;
+	/** Rods made per minute (burned, or sunk for plutonium in sink mode). */
+	rods: number;
+	/** Rods burned per minute. */
+	burned: number;
+	powerMw: number;
+	/** Waste out of the reactors per minute. */
+	waste: number;
 }
 
 export interface PlantResult {
 	plant: PlantInput;
 	settings: PlantSettings;
 	factor: number;
+	tiers: Tier[];
+	/** Reactors to build over all tiers. */
+	reactors: number;
 	powerMw: number;
-	rodsPerMin: number;
 	water: number;
 	extractors: number;
 	shards: number;
@@ -115,46 +123,43 @@ export interface PlantResult {
 	extractionMw: number;
 	consumptionMw: number;
 	netMw: number;
-	waste: {
-		item: string;
-		produced: number;
-		reserved: number;
-		recycled: number;
-		stored: number;
-	} | null;
-	overReserved: boolean;
+	/** Plutonium rods per minute into the AWESOME Sink. */
+	sunk: { rods: number; points: number };
+	/** Waste that ends up in storage, at most one kind. */
+	stored: { item: string; rate: number } | null;
 	storage: { capacity: number; hoursToFull: number | null };
-	feed: {
-		item: string;
-		demand: number;
-		supplied: number;
-		suppliers: { id: string; name: string; rate: number }[];
-	} | null;
-	nextTierPotential: { fuel: Fuel; reactors: number } | null;
-	emergency: { scenarios: Scenario[]; backupMw: number; storageMwh: number; blackStartMw: number };
+	overflows: Overflow[];
+	backup: Backup;
 	logistics: Flow[];
-	radiation: RadSource[];
 }
 
-function solveFor(fuel: Fuel, rodsPerMin: number, s: PlantSettings): Solution {
-	const prev = prevTier(fuel);
-	const external = new Set<string>(prev ? [FUEL_SPECS[prev].waste!] : []);
-	return solve(
-		{ [FUEL_SPECS[fuel].rod]: rodsPerMin },
-		{ recipes: s.recipes, sloops: s.sloops, external }
-	);
+const U_WASTE = FUEL_SPECS.uranium.waste!;
+const PU_WASTE = FUEL_SPECS.plutonium.waste!;
+
+function chainFor(
+	rods: Partial<Record<Fuel, number>>,
+	s: PlantSettings,
+	recipes: Record<string, string>
+): Solution {
+	const targets: Record<string, number> = {};
+	for (const [fuel, n] of Object.entries(rods) as [Fuel, number][]) {
+		if (n > 1e-12) targets[FUEL_SPECS[fuel].rod] = n;
+	}
+	return solve(targets, {
+		recipes,
+		sloops: s.sloops,
+		external: new Set([U_WASTE, PU_WASTE])
+	});
 }
 
-/** Waste of the previous tier needed per minute by one reactor of this fuel at 100%. */
-export function feedPerReactor(
-	fuel: Fuel,
-	settings = DEFAULT_SETTINGS
-): { item: string; rate: number } | null {
-	const prev = prevTier(fuel);
-	if (!prev) return null;
-	const item = FUEL_SPECS[prev].waste!;
-	const chain = solveFor(fuel, FUEL_SPECS[fuel].rodsPerMin, settings);
-	return { item, rate: chain.external[item] ?? 0 };
+/** Waste of the previous tier used per rod of this fuel. */
+function wastePerRod(
+	fuel: 'plutonium' | 'ficsonium',
+	s: PlantSettings,
+	recipes: Record<string, string>
+): number {
+	const item = fuel === 'plutonium' ? U_WASTE : PU_WASTE;
+	return chainFor({ [fuel]: 1 }, s, recipes).external[item] ?? 0;
 }
 
 const statusFor = (minutes: number | null, target: number): Status =>
@@ -162,185 +167,172 @@ const statusFor = (minutes: number | null, target: number): Status =>
 
 const fmtN = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits: 0 });
 
-export function computePlants(plants: PlantInput[]): Map<string, PlantResult> {
-	const results = new Map<string, PlantResult>();
+/**
+ * The whole fuel cycle: uranium reactors, their waste to plutonium (burned or sunk),
+ * plutonium waste to ficsonium, and whatever is left to storage.
+ */
+export function computePlant(p: PlantInput, recipes: Record<string, string> = {}): PlantResult {
+	const s = parseSettings(p.settings);
+	const factor = Math.max(0, p.clock) / 100;
+	const tier = (fuel: Fuel, reactors: number, rods: number, burned: number): Tier => ({
+		fuel,
+		reactors,
+		built: Math.ceil(reactors - 1e-6),
+		rods,
+		burned,
+		powerMw: reactors * REACTOR_MW * factor,
+		waste: reactors * FUEL_SPECS[fuel].wastePerMin * factor
+	});
 
-	for (const p of plants) {
-		const s = parseSettings(p.settings);
-		const spec = FUEL_SPECS[p.fuel];
-		const factor = Math.max(0, p.clock) / 100;
-		const reactors = Math.max(0, p.reactors);
-		const rodsPerMin = reactors * spec.rodsPerMin * factor;
-		const water = reactors * REACTOR_WATER * factor;
-		const extractors = Math.ceil(water / WATER_EXTRACTOR.rate - 1e-9);
-		const chain = solveFor(p.fuel, rodsPerMin, s);
-		const extraction = extractionFor(chain.raw, s);
-		const extractionMw = extraction.reduce((t, e) => t + e.powerMw, 0);
-		const powerMw = reactors * REACTOR_MW * factor;
-		const consumptionMw = chain.powerMw + extractionMw + extractors * WATER_EXTRACTOR.mw;
-		const produced = reactors * spec.wastePerMin * factor;
-		const reserved = p.reservations.reduce((t, x) => t + x.rate, 0);
+	const uReactors = Math.max(0, p.reactors);
+	const uRods = uReactors * FUEL_SPECS.uranium.rodsPerMin * factor;
+	const uranium = tier('uranium', uReactors, uRods, uRods);
 
-		results.set(p.id, {
-			plant: p,
-			settings: s,
-			factor,
-			powerMw,
-			rodsPerMin,
-			water,
-			extractors,
-			shards: reactors * Math.ceil(Math.max(0, p.clock - 100) / 50 - 1e-9),
-			chain,
-			extraction,
-			extractionMw,
-			consumptionMw,
-			netMw: powerMw - consumptionMw,
-			waste: spec.waste
-				? {
-						item: spec.waste,
-						produced,
-						reserved: Math.min(reserved, produced),
-						recycled: 0,
-						stored: 0
-					}
-				: null,
-			overReserved: reserved > produced + 1e-9,
-			storage: { capacity: p.containers * p.containerCapacity, hoursToFull: null },
-			feed: null,
-			nextTierPotential: null,
-			emergency: { scenarios: [], backupMw: 0, storageMwh: 0, blackStartMw: 0 },
-			logistics: [],
-			radiation: []
-		});
-	}
+	// Uranium waste becomes plutonium rods unless it is stored.
+	const perPu = wastePerRod('plutonium', s, recipes);
+	const puRods = p.uraniumWaste !== 'store' && perPu > 0 ? uranium.waste / perPu : 0;
+	const puBurned = p.uraniumWaste === 'plutonium' ? puRods : 0;
+	const puRate = FUEL_SPECS.plutonium.rodsPerMin * factor;
+	const plutonium = tier('plutonium', puRate ? puBurned / puRate : 0, puRods, puBurned);
 
-	// Waste recycling: each plant feeds its target until the target's demand is met.
-	for (const target of results.values()) {
-		const prev = prevTier(target.plant.fuel);
-		if (!prev) continue;
-		const item = FUEL_SPECS[prev].waste!;
-		const demand = target.chain.external[item] ?? 0;
-		let remaining = demand;
-		const suppliers: { id: string; name: string; rate: number }[] = [];
-		const sources = [...results.values()]
-			.filter((src) => src.plant.wasteTargetId === target.plant.id && src.plant.fuel === prev)
-			.sort((a, b) => a.plant.name.localeCompare(b.plant.name));
-		for (const src of sources) {
-			const w = src.waste!;
-			const give = Math.min(Math.max(0, w.produced - w.reserved - w.recycled), remaining);
-			w.recycled += give;
-			remaining -= give;
-			suppliers.push({ id: src.plant.id, name: src.plant.name, rate: give });
-		}
-		target.feed = { item, demand, supplied: demand - remaining, suppliers };
-	}
+	// Plutonium waste becomes ficsonium rods unless it is stored.
+	const perF = wastePerRod('ficsonium', s, recipes);
+	const fRods = p.plutoniumWaste === 'ficsonium' && perF > 0 ? plutonium.waste / perF : 0;
+	const fRate = FUEL_SPECS.ficsonium.rodsPerMin * factor;
+	const ficsonium = tier('ficsonium', fRate ? fRods / fRate : 0, fRods, fRods);
 
-	for (const r of results.values()) {
-		if (r.waste) {
-			r.waste.stored = Math.max(0, r.waste.produced - r.waste.reserved - r.waste.recycled);
-			if (r.waste.stored > 1e-9 && r.storage.capacity > 0) {
-				r.storage.hoursToFull = r.storage.capacity / (r.waste.stored * 60);
-			}
-			const next = FUEL_SPECS[r.plant.fuel].nextTier;
-			const per = next ? feedPerReactor(next) : null;
-			if (next && per && per.rate > 0) {
-				r.nextTierPotential = {
-					fuel: next,
-					reactors: (r.waste.produced - r.waste.reserved) / per.rate
-				};
-			}
-		}
-		r.emergency = emergencyFor(r);
-		r.logistics = logisticsFor(r);
-		r.radiation = radiationFor(r);
-	}
+	const tiers = [uranium, plutonium, ficsonium];
+	const reactors = tiers.reduce((t, x) => t + x.built, 0);
+	const running = tiers.reduce((t, x) => t + x.reactors, 0);
+	const water = running * REACTOR_WATER * factor;
+	const extractors = Math.ceil(water / WATER_EXTRACTOR.rate - 1e-9);
+	const chain = chainFor({ uranium: uRods, plutonium: puRods, ficsonium: fRods }, s, recipes);
+	const extraction = extractionFor(chain.raw, s);
+	const extractionMw = extraction.reduce((t, e) => t + e.powerMw, 0);
+	const powerMw = tiers.reduce((t, x) => t + x.powerMw, 0);
+	const consumptionMw = chain.powerMw + extractionMw + extractors * WATER_EXTRACTOR.mw;
 
-	return results;
+	const stored =
+		p.uraniumWaste === 'store' && uranium.waste > 1e-9
+			? { item: U_WASTE, rate: uranium.waste }
+			: p.plutoniumWaste === 'store' && plutonium.waste > 1e-9
+				? { item: PU_WASTE, rate: plutonium.waste }
+				: null;
+	const capacity = p.containers * p.containerCapacity;
+
+	const r: PlantResult = {
+		plant: p,
+		settings: s,
+		factor,
+		tiers,
+		reactors,
+		powerMw,
+		water,
+		extractors,
+		shards: reactors * Math.ceil(Math.max(0, p.clock - 100) / 50 - 1e-9),
+		chain,
+		extraction,
+		extractionMw,
+		consumptionMw,
+		netMw: powerMw - consumptionMw,
+		sunk: {
+			rods: puRods - puBurned,
+			points: (puRods - puBurned) * PLUTONIUM_ROD_SINK_POINTS
+		},
+		stored,
+		storage: {
+			capacity,
+			hoursToFull: stored && capacity > 0 ? capacity / (stored.rate * 60) : null
+		},
+		overflows: [],
+		backup: { loadMw: 0, backupMw: 0, storageMwh: 0, minutes: null, blackStartMw: 0, status: 'ok' },
+		logistics: []
+	};
+	r.overflows = overflowsFor(r);
+	r.backup = backupFor(r);
+	r.logistics = logisticsFor(r);
+	return r;
 }
 
-function emergencyFor(r: PlantResult): PlantResult['emergency'] {
+const active = (r: PlantResult) => r.tiers.filter((t) => t.built > 0);
+
+function overflowsFor(r: PlantResult): Overflow[] {
 	const s = r.settings;
-	const spec = FUEL_SPECS[r.plant.fuel];
-	const reactors = Math.max(0, r.plant.reactors);
 	const target = s.targetMinutes;
-	const scenarios: Scenario[] = [];
+	const list: Overflow[] = [];
+	const [uranium, plutonium] = r.tiers;
 
-	// Fuel production stops: internal slots plus reserve containers.
-	const rodStack = ITEMS[spec.rod]?.stack ?? 50;
-	const rodsBuffered =
-		reactors * s.internalFuel + s.rodContainers * INDUSTRIAL_CONTAINER_SLOTS * rodStack;
-	const fuelMinutes = r.rodsPerMin > 0 ? rodsBuffered / r.rodsPerMin : null;
-	scenarios.push({
-		id: 'fuel',
-		title: 'Fuel production stops',
-		detail: `${fmtN(rodsBuffered)} ${spec.rodName}s buffered (${s.internalFuel} per reactor + ${s.rodContainers} reserve containers).`,
-		minutes: fuelMinutes,
-		status: statusFor(fuelMinutes, target)
-	});
-
-	// Water extraction fails: only buffers keep the reactors running.
-	const bufferM3 = s.waterBuffers * FLUID_BUFFER.industrial;
-	const waterMinutes = r.water > 0 ? bufferM3 / r.water : null;
-	scenarios.push({
-		id: 'water',
-		title: 'Water extraction fails',
-		detail: `${s.waterBuffers} industrial fluid buffers hold ${fmtN(bufferM3)} m³. Reactors shut down when water runs out.`,
-		minutes: waterMinutes,
-		status: r.water > 0 && s.waterBuffers === 0 ? 'bad' : statusFor(waterMinutes, target)
-	});
-
-	// Waste handling stops: everything goes to storage and the reactors' own waste slots.
-	if (r.waste && r.waste.produced > 0) {
-		const capacity = r.storage.capacity + reactors * s.internalWaste;
-		const minutes = capacity / r.waste.produced;
-		scenarios.push({
-			id: 'waste',
-			title: 'Waste handling stops',
-			detail: `Recycling and reservations stop; ${fmtN(capacity)} waste fits in storage and reactor slots. A full waste slot stops the reactor.`,
+	// Reactor waste: a full waste slot stops the reactor.
+	const waste = (t: Tier, destination: string) => {
+		const spec = FUEL_SPECS[t.fuel];
+		if (!spec.waste || t.waste <= 1e-9) return;
+		const stored = r.stored?.item === spec.waste;
+		const capacity = t.built * s.internalWaste + (stored ? r.storage.capacity : 0);
+		const minutes = capacity / t.waste;
+		list.push({
+			item: spec.waste,
+			rate: t.waste,
+			destination,
 			minutes,
+			detail: stored
+				? `Storage and the reactors' waste slots fill up; then the ${spec.label.toLowerCase()} reactors stop.`
+				: `If ${destination} stops, waste fills the reactors' waste slots (${fmtN(s.internalWaste)} each) and the ${spec.label.toLowerCase()} reactors stop.`,
+			status: statusFor(minutes, target)
+		});
+	};
+	const uDest = {
+		plutonium: 'plutonium processing',
+		sink: 'plutonium processing',
+		store: 'storage'
+	};
+	waste(uranium, uDest[r.plant.uraniumWaste]);
+	waste(plutonium, r.plant.plutoniumWaste === 'ficsonium' ? 'ficsonium processing' : 'storage');
+
+	// Sunk rods: if the sink stops, the plutonium chain backs up, then uranium waste.
+	if (r.sunk.rods > 1e-9) {
+		const minutes = (uranium.built * s.internalWaste) / uranium.waste;
+		list.push({
+			item: FUEL_SPECS.plutonium.rod,
+			rate: r.sunk.rods,
+			destination: 'AWESOME Sink',
+			minutes,
+			detail:
+				'If the sink stops, plutonium rods back up, the plutonium chain stops taking uranium waste and the uranium reactors stop.',
 			status: statusFor(minutes, target)
 		});
 	}
 
-	// Grid loss: the fuel chain, miners and water extractors need power to keep running.
-	const storageMwh = s.powerStorages * POWER_STORAGE.mwh;
-	const backupMw = s.backup.reduce((t, b) => t + (BACKUP_GENERATORS[b.type]?.mw ?? 0) * b.count, 0);
-	const support = r.consumptionMw;
-	const deficit = Math.max(0, support - backupMw);
-	const gridMinutes = support <= 0 || deficit <= 0 ? null : (storageMwh * 60) / deficit;
-	scenarios.push({
-		id: 'grid',
-		title: 'Plant cut off from the grid',
-		detail:
-			deficit <= 0
-				? `Backup generators (${fmtN(backupMw)} MW) cover the support load of ${fmtN(support)} MW indefinitely.`
-				: `Support load ${fmtN(support)} MW, backup ${fmtN(backupMw)} MW. ${fmtN(storageMwh)} MWh of power storage covers the gap.`,
-		minutes: gridMinutes,
-		status: deficit <= 0 ? 'ok' : statusFor(gridMinutes ?? 0, target)
-	});
-
-	// Black start: water extractors must run before reactors can start.
-	const blackStartMw = r.extractors * WATER_EXTRACTOR.mw;
-	scenarios.push({
-		id: 'blackstart',
-		title: 'Black start',
-		detail: `Restarting needs ${fmtN(blackStartMw)} MW for ${r.extractors} water extractors before the first reactor produces power.`,
-		minutes: null,
-		status: backupMw >= blackStartMw ? 'ok' : storageMwh > 0 ? 'warn' : 'bad'
-	});
-
-	if (reactors > 1) {
-		const perReactor = REACTOR_MW * r.factor;
-		scenarios.push({
-			id: 'trip',
-			title: 'One reactor trips',
-			detail: `Output drops by ${fmtN(perReactor)} MW to ${fmtN(r.powerMw - perReactor)} MW. Keep that much headroom on the grid.`,
-			minutes: null,
-			status: 'warn'
+	// Chain byproducts nothing in the chain uses.
+	for (const [item, rate] of Object.entries(r.chain.surplus)) {
+		if (rate <= 1e-9) continue;
+		list.push({
+			item,
+			rate,
+			destination: 'nothing',
+			minutes: 0,
+			detail:
+				'A byproduct the chain does not use. Use it elsewhere, package it or store it, or the machine making it stops.',
+			status: 'bad'
 		});
 	}
+	return list;
+}
 
-	return { scenarios, backupMw, storageMwh, blackStartMw };
+function backupFor(r: PlantResult): Backup {
+	const s = r.settings;
+	const storageMwh = s.powerStorages * POWER_STORAGE.mwh;
+	const backupMw = s.backup.reduce((t, b) => t + (BACKUP_GENERATORS[b.type]?.mw ?? 0) * b.count, 0);
+	const loadMw = r.consumptionMw;
+	const deficit = Math.max(0, loadMw - backupMw);
+	const minutes = deficit <= 0 ? null : (storageMwh * 60) / deficit;
+	return {
+		loadMw,
+		backupMw,
+		storageMwh,
+		minutes,
+		blackStartMw: r.extractors * WATER_EXTRACTOR.mw,
+		status: deficit <= 0 ? 'ok' : statusFor(minutes ?? 0, s.targetMinutes)
+	};
 }
 
 function logisticsFor(r: PlantResult): Flow[] {
@@ -349,61 +341,13 @@ function logisticsFor(r: PlantResult): Flow[] {
 		if (rate <= 1e-9) return;
 		flows.push({ label, item, rate, ...transportFor(rate, isLiquid(item)) });
 	};
-	const spec = FUEL_SPECS[r.plant.fuel];
-	add('Fuel rods to reactors', spec.rod, r.rodsPerMin);
+	for (const t of r.tiers) {
+		const spec = FUEL_SPECS[t.fuel];
+		add(`${spec.label} rods to reactors`, spec.rod, t.burned);
+		if (spec.waste) add(`${spec.wasteName} out of reactors`, spec.waste, t.waste);
+	}
+	add('Plutonium rods to the AWESOME Sink', FUEL_SPECS.plutonium.rod, r.sunk.rods);
+	if (r.stored) add('Waste to storage', r.stored.item, r.stored.rate);
 	add('Reactor cooling water', 'Desc_Water_C', r.water);
-	if (r.waste) add('Waste out of reactors', r.waste.item, r.waste.produced);
-	if (r.feed) add('Waste feed from other plants', r.feed.item, r.feed.demand);
 	return [...flows, ...chainFlows(r.chain)];
-}
-
-function radiationFor(r: PlantResult): RadSource[] {
-	const s = r.settings;
-	const spec = FUEL_SPECS[r.plant.fuel];
-	const reactors = Math.max(0, r.plant.reactors);
-	const list: { label: string; item: string; count: number }[] = [
-		{ label: 'Fuel inside reactors', item: spec.rod, count: reactors * s.internalFuel }
-	];
-	if (spec.waste) {
-		list.push({
-			label: 'Waste inside reactors',
-			item: spec.waste,
-			count: reactors * s.internalWaste
-		});
-	}
-	if (s.rodContainers > 0) {
-		list.push({
-			label: 'Reserve fuel rod containers',
-			item: spec.rod,
-			count: s.rodContainers * INDUSTRIAL_CONTAINER_SLOTS * (ITEMS[spec.rod]?.stack ?? 50)
-		});
-	}
-	if (spec.waste && r.storage.capacity > 0) {
-		list.push({ label: 'Waste storage when full', item: spec.waste, count: r.storage.capacity });
-	}
-	for (const st of r.chain.steps) {
-		const [main] = st.outputs[0];
-		if ((ITEMS[main]?.decay ?? 0) > 0) {
-			list.push({
-				label: `${st.recipe.name} output (1 stack)`,
-				item: main,
-				count: ITEMS[main].stack
-			});
-		}
-	}
-	return list
-		.filter((x) => x.count > 0)
-		.map((x) => {
-			const activity = x.count * (ITEMS[x.item]?.decay ?? 0);
-			const at10 = radiationAt(activity, 10);
-			return {
-				...x,
-				activity,
-				safeMetres: radiationDistance(activity, RAD_SAFE),
-				capMetres: radiationDistance(activity, RAD_CAP),
-				// Estimate: filters last proportionally longer below the cap.
-				filterSecondsAt10m:
-					at10 < RAD_SAFE ? null : FILTER_SECONDS_AT_CAP * Math.max(1, RAD_CAP / at10)
-			};
-		});
 }
