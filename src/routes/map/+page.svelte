@@ -5,7 +5,7 @@
 	import { enhance, deserialize } from '$app/forms';
 	import { invalidateAll } from '$app/navigation';
 	import { page } from '$app/state';
-	import { FACTORY_STATUSES } from '#lib/domain.ts';
+	import { FACTORY_STATUSES, FLOW_LABEL, PORT_FLOWS, TRAIN_FLOWS } from '#lib/domain.ts';
 	import { fmt } from '#lib/data/items.ts';
 	import { NODES, RESOURCE_COLORS, itemName, type ResourceNode } from '#lib/data/game/index.ts';
 	import {
@@ -35,13 +35,23 @@
 		Object.fromEntries(resources.map((r) => [r, !initial || r === initial]))
 	);
 	let purity = $state({ impure: true, normal: true, pure: true });
-	let layers = $state({ nodes: true, entities: true, stations: true, lines: true });
+	let layers = $state({
+		nodes: true,
+		entities: true,
+		stations: true,
+		lines: true,
+		ports: true,
+		drones: true
+	});
 	let onlyFree = $state(false);
 
 	/* Selection and modes */
-	type Selected = { kind: 'node'; id: string } | { kind: 'station'; id: string } | null;
+	type Selected = { kind: 'node' | 'station' | 'port'; id: string } | null;
 	let selected = $state<Selected>(null);
-	let mode = $state<'select' | 'place' | 'addStation' | 'moveStation'>('select');
+	let mode = $state<'select' | 'place' | 'addStation' | 'moveStation' | 'addPort' | 'movePort'>(
+		'select'
+	);
+	let pendingPort = $state<{ x: number; y: number } | null>(null);
 	let placeId = $state('');
 	let pending = $state<{ x: number; y: number } | null>(null);
 	let cursor = $state<{ x: number; y: number } | null>(null);
@@ -140,7 +150,16 @@
 				paddingTopLeft: [toolsOpen ? 344 : 8, 8],
 				paddingBottomRight: [8, 8]
 			});
-			for (const k of ['grid', 'nodes', 'claims', 'lines', 'stations', 'entities']) {
+			for (const k of [
+				'grid',
+				'nodes',
+				'claims',
+				'lines',
+				'drones',
+				'stations',
+				'ports',
+				'entities'
+			]) {
 				groups[k] = L.layerGroup().addTo(m);
 			}
 			m.on('click', (e: Leaflet.LeafletMouseEvent) =>
@@ -185,6 +204,11 @@
 			mode = 'select';
 		} else if (mode === 'addStation') {
 			pending = pos;
+		} else if (mode === 'addPort') {
+			pendingPort = pos;
+		} else if (mode === 'movePort' && selected?.kind === 'port') {
+			post('movePort', { id: selected.id, x: pos.x, y: pos.y });
+			mode = 'select';
 		} else if (mode === 'moveStation' && selected?.kind === 'station') {
 			post('moveStation', { id: selected.id, x: pos.x, y: pos.y });
 			mode = 'select';
@@ -356,6 +380,44 @@
 		}
 	});
 
+	// Drone ports and the routes their drones fly.
+	const DRONE_COLOR = '#c47cf0';
+	let portById = $derived(new Map(data.ports.map((p) => [p.id, p])));
+	$effect(() => {
+		if (!map) return;
+		groups.ports.clearLayers();
+		groups.drones.clearLayers();
+		if (layers.drones) {
+			for (const p of data.ports) {
+				const t = p.targetId ? portById.get(p.targetId) : undefined;
+				if (!t) continue;
+				L.polyline([toLatLng(p.x, p.y), toLatLng(t.x, t.y)], {
+					color: DRONE_COLOR,
+					weight: 3,
+					opacity: 0.9,
+					dashArray: '8 6'
+				})
+					.bindTooltip(`${p.name} → ${t.name}`, { sticky: true })
+					.addTo(groups.drones);
+			}
+		}
+		if (!layers.ports) return;
+		for (const p of data.ports) {
+			const sel = selected?.kind === 'port' && selected.id === p.id;
+			const icon = L.divIcon({
+				className: '',
+				html: `<div class="map-port ${sel ? 'sel' : ''}"><span>✈</span><b>${escapeHtml(p.name)}</b></div>`,
+				iconSize: [0, 0]
+			});
+			L.marker(toLatLng(p.x, p.y), { icon })
+				.on('click', (e) => {
+					L.DomEvent.stop(e);
+					if (mode === 'select') ((selected = { kind: 'port', id: p.id }), inspect(null));
+				})
+				.addTo(groups.ports);
+		}
+	});
+
 	function escapeHtml(s: string) {
 		return s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 	}
@@ -371,6 +433,9 @@
 	let selNode = $derived(selected?.kind === 'node' ? NODE_BY_ID.get(selected.id) : undefined);
 	let selStation = $derived(
 		selected?.kind === 'station' ? data.stations.find((s) => s.id === selected!.id) : undefined
+	);
+	let selPort = $derived(
+		selected?.kind === 'port' ? data.ports.find((p) => p.id === selected!.id) : undefined
 	);
 	let factories = $derived(data.entities.filter((e) => e.kind === 'factory'));
 	let entityName = $derived(new Map(data.entities.map((e) => [e.id, e.name])));
@@ -433,6 +498,13 @@
 						>
 							Add station
 						</button>
+						<button
+							class="btn ghost"
+							class:on={mode === 'addPort'}
+							onclick={() => ((mode = 'addPort'), (selected = null))}
+						>
+							Add drone port
+						</button>
 					</div>
 					<label>
 						Place on map
@@ -458,7 +530,9 @@
 								? 'Click the map to place it.'
 								: mode === 'addStation'
 									? 'Click the map where the station goes.'
-									: 'Click the new station position.'}
+									: mode === 'addPort'
+										? 'Click the map where the drone port goes.'
+										: 'Click the new position.'}
 						</div>
 					{/if}
 					{#if unplaced.length}
@@ -475,6 +549,8 @@
 						</label>
 						<label><input type="checkbox" bind:checked={layers.stations} /> Train stations</label>
 						<label><input type="checkbox" bind:checked={layers.lines} /> Train lines</label>
+						<label><input type="checkbox" bind:checked={layers.ports} /> Drone ports</label>
+						<label><input type="checkbox" bind:checked={layers.drones} /> Drone routes</label>
 						<label><input type="checkbox" bind:checked={onlyFree} /> Only unused nodes</label>
 					</div>
 
@@ -561,9 +637,55 @@
 							{#each factories as f (f.id)}<option value={f.id}>{f.name}</option>{/each}
 						</select>
 					</label>
+					<label>
+						Direction
+						<select name="flow">
+							{#each TRAIN_FLOWS as f (f)}<option value={f}>{FLOW_LABEL[f]}</option>{/each}
+						</select>
+					</label>
 					<div class="row">
 						<button class="btn">Add station</button>
 						<button type="button" class="btn ghost" onclick={() => (pending = null)}>Cancel</button>
+					</div>
+				</div>
+			</form>
+		{/if}
+
+		{#if pendingPort}
+			<form
+				class="float panel"
+				method="POST"
+				action="?/addPort"
+				use:enhance={() =>
+					async ({ update }) => {
+						pendingPort = null;
+						mode = 'select';
+						await update();
+					}}
+			>
+				<header><h2>New drone port</h2></header>
+				<div class="body stack">
+					<input type="hidden" name="x" value={pendingPort.x} />
+					<input type="hidden" name="y" value={pendingPort.y} />
+					<label>Name <input name="name" required placeholder="e.g. Motor plant drones" /></label>
+					<label>
+						Serves
+						<select name="entityId">
+							<option value="">Nothing</option>
+							{#each data.entities as e (e.id)}<option value={e.id}>{e.name}</option>{/each}
+						</select>
+					</label>
+					<label>
+						Direction
+						<select name="flow" value="both">
+							{#each PORT_FLOWS as f (f)}<option value={f}>{FLOW_LABEL[f]}</option>{/each}
+						</select>
+					</label>
+					<div class="row">
+						<button class="btn">Add drone port</button>
+						<button type="button" class="btn ghost" onclick={() => (pendingPort = null)}>
+							Cancel
+						</button>
 					</div>
 				</div>
 			</form>
@@ -701,7 +823,8 @@
 				</header>
 				<div class="body stack">
 					{#if selStation.factoryId}<div>
-							Serves <a href="/factories/{selStation.factoryId}">
+							{FLOW_LABEL[selStation.flow].replace(/ it$/, '')}
+							<a href="/factories/{selStation.factoryId}">
 								{entityName.get(selStation.factoryId)}
 							</a>
 						</div>{/if}
@@ -716,6 +839,32 @@
 					<div class="row">
 						<a class="btn ghost" href="/trains">Edit in trains</a>
 						<button class="btn ghost" onclick={() => (mode = 'moveStation')}>Move</button>
+					</div>
+				</div>
+			</div>
+		{:else if selPort}
+			{@const target = selPort.targetId ? portById.get(selPort.targetId) : undefined}
+			<div class="float panel">
+				<header>
+					<h2>{selPort.name}</h2>
+					<button class="icon-btn" onclick={() => (selected = null)} title="Close">✕</button>
+				</header>
+				<div class="body stack">
+					{#if selPort.entityId}
+						<div>
+							{FLOW_LABEL[selPort.flow].replace(/ it$/, '')}
+							<button class="link" onclick={() => inspect(selPort.entityId)}>
+								{entityName.get(selPort.entityId)}
+							</button>
+						</div>
+					{/if}
+					<div>
+						{#if target}Drone flies to <strong>{target.name}</strong>
+						{:else}<span class="muted">No destination yet.</span>{/if}
+					</div>
+					<div class="row">
+						<a class="btn ghost" href="/drones">Edit in drones</a>
+						<button class="btn ghost" onclick={() => (mode = 'movePort')}>Move</button>
 					</div>
 				</div>
 			</div>
@@ -882,7 +1031,8 @@
 		border-color: var(--line);
 	}
 	.map-wrap :global(.map-entity),
-	.map-wrap :global(.map-station) {
+	.map-wrap :global(.map-station),
+	.map-wrap :global(.map-port) {
 		position: absolute;
 		transform: translate(-50%, -50%);
 		display: flex;
@@ -919,11 +1069,13 @@
 		background: var(--bad);
 	}
 	.map-wrap :global(.map-entity.sel span),
-	.map-wrap :global(.map-station.sel span) {
+	.map-wrap :global(.map-station.sel span),
+	.map-wrap :global(.map-port.sel span) {
 		outline: 3px solid #fff;
 	}
 	.map-wrap :global(.map-entity b),
-	.map-wrap :global(.map-station b) {
+	.map-wrap :global(.map-station b),
+	.map-wrap :global(.map-port b) {
 		font-family: var(--font-head);
 		font-size: 12px;
 		text-transform: uppercase;
@@ -932,6 +1084,16 @@
 		text-shadow:
 			0 0 3px #000,
 			0 0 3px #000;
+	}
+	.map-wrap :global(.map-port span) {
+		display: grid;
+		place-items: center;
+		width: 20px;
+		height: 20px;
+		background: var(--drone);
+		color: #160d22;
+		border: 2px solid #160d22;
+		font-size: 12px;
 	}
 	.map-wrap :global(.map-station span) {
 		display: grid;

@@ -121,7 +121,13 @@
 
 	/* New connection dialog */
 	let pending = $state<{ source: string; target: string } | null>(null);
-	let form = $state({ item: '', rate: '', transport: 'belt' as Transport, lineId: '' });
+	let form = $state({
+		item: '',
+		rate: '',
+		transport: 'belt' as Transport,
+		lineId: '',
+		droneId: ''
+	});
 	let error = $state('');
 
 	function onbeforeconnect(c: Connection): false {
@@ -135,7 +141,8 @@
 			item: first?.item ?? '',
 			rate: first ? String(Math.max(0, first.rate - shipped)) : '',
 			transport: 'belt',
-			lineId: ''
+			lineId: '',
+			droneId: ''
 		};
 		pending = { source: c.source, target: c.target };
 		return false;
@@ -150,7 +157,8 @@
 			item: form.item,
 			rate: form.rate,
 			transport: form.transport,
-			lineId: form.lineId
+			lineId: form.lineId,
+			droneId: form.droneId
 		});
 		if (ok) pending = null;
 	}
@@ -253,6 +261,16 @@
 											<option value="">No train line</option>
 											{#each data.lines as l (l.id)}<option value={l.id}>{l.name}</option>{/each}
 										</select>
+									{:else if c.transport === 'drone'}
+										<select
+											class="line-select"
+											value={c.droneId ?? ''}
+											onchange={(e) =>
+												act('setDrone', { id: c.id, droneId: e.currentTarget.value })}
+										>
+											<option value="">No drone</option>
+											{#each data.ports as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
+										</select>
 									{/if}
 								</td>
 								<td class="r num">{fmtRate(c.item, c.rate)}</td>
@@ -327,6 +345,14 @@
 						<select bind:value={form.lineId}>
 							<option value="">None yet</option>
 							{#each data.lines as l (l.id)}<option value={l.id}>{l.name}</option>{/each}
+						</select>
+					</label>
+				{:else if form.transport === 'drone'}
+					<label>
+						Drone (home port)
+						<select bind:value={form.droneId}>
+							<option value="">None yet</option>
+							{#each data.ports as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
 						</select>
 					</label>
 				{/if}

@@ -16,6 +16,28 @@ export type UraniumWaste = (typeof URANIUM_WASTE)[number];
 export const PLUTONIUM_WASTE = ['ficsonium', 'store'] as const;
 export type PlutoniumWaste = (typeof PLUTONIUM_WASTE)[number];
 
+/** Drone fuels (satisfactory.wiki.gg/wiki/Drone). */
+export const DRONE_FUELS = [
+	'battery',
+	'fuel',
+	'turbofuel',
+	'rocket',
+	'ionized',
+	'uranium',
+	'plutonium'
+] as const;
+export type DroneFuel = (typeof DRONE_FUELS)[number];
+
+/** What a station or drone port does for the factory it serves. Trains do one; drones may do both. */
+export const PORT_FLOWS = ['in', 'out', 'both'] as const;
+export type PortFlow = (typeof PORT_FLOWS)[number];
+export const TRAIN_FLOWS = ['in', 'out'] as const;
+export const FLOW_LABEL: Record<PortFlow, string> = {
+	in: 'Delivers to it',
+	out: 'Picks up from it',
+	both: 'Delivers to and picks up from it'
+};
+
 /** Non-nuclear power plant kinds. */
 export const POWER_KINDS = ['fuel', 'coal', 'biomass'] as const;
 export type PowerKind = (typeof POWER_KINDS)[number];

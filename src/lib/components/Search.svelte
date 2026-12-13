@@ -23,7 +23,8 @@
 		['World', '/world'],
 		['Logistics graph', '/graph'],
 		['World map', '/map'],
-		['Trains', '/trains']
+		['Trains', '/trains'],
+		['Drones', '/drones']
 	];
 
 	let results = $derived.by((): Result[] => {
@@ -53,6 +54,9 @@
 			...data.stations
 				.filter((s) => match(s.name, 'station'))
 				.map((s) => ({ label: s.name, hint: 'Train station', run: () => goto('/trains') })),
+			...data.ports
+				.filter((p) => match(p.name, 'drone port'))
+				.map((p) => ({ label: p.name, hint: 'Drone port', run: () => goto('/drones') })),
 			...PAGES.filter(([label]) => match(label)).map(([label, href]) => ({
 				label,
 				hint: 'Page',

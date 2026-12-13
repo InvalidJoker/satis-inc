@@ -26,7 +26,13 @@
 	let stations = $derived(e ? data.stations.filter((s) => s.factoryId === e.id) : []);
 
 	const name = (id: string) => byId.get(id)?.name ?? 'Unknown';
-	const lineName = (id: string) => data.lines.find((l) => l.id === id)?.name ?? 'train';
+	/** Train line or drone carrying a supply line. */
+	const via = (c: { lineId: string | null; droneId: string | null }) =>
+		c.lineId
+			? data.lines.find((l) => l.id === c.lineId)?.name
+			: c.droneId
+				? `drone ${data.ports.find((p) => p.id === c.droneId)?.name ?? ''}`
+				: null;
 
 	async function unplace(ent: Entity) {
 		const body = new FormData();
@@ -122,8 +128,8 @@
 							<span class="spacer"></span>
 							<span class="num">
 								{c.item}
-								{fmtRate(c.item, c.rate)}{#if c.lineId}<span class="via">
-										via {lineName(c.lineId)}
+								{fmtRate(c.item, c.rate)}{#if via(c)}<span class="via">
+										via {via(c)}
 									</span>{/if}
 							</span>
 						</button>
@@ -134,8 +140,8 @@
 							<span class="spacer"></span>
 							<span class="num">
 								{c.item}
-								{fmtRate(c.item, c.rate)}{#if c.lineId}<span class="via">
-										via {lineName(c.lineId)}
+								{fmtRate(c.item, c.rate)}{#if via(c)}<span class="via">
+										via {via(c)}
 									</span>{/if}
 							</span>
 						</button>

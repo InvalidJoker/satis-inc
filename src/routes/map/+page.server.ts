@@ -1,6 +1,6 @@
 import { fail } from '@sveltejs/kit';
 import { eq } from 'drizzle-orm';
-import { ENTITY_KINDS, FACTORY_STATUSES } from '#lib/domain.ts';
+import { ENTITY_KINDS, FACTORY_STATUSES, PORT_FLOWS, TRAIN_FLOWS } from '#lib/domain.ts';
 import { EXTRACTOR_BY_ID } from '#lib/data/extraction.ts';
 import { NODES } from '#lib/data/game/index.ts';
 import { db } from '#lib/server/db/index.ts';
@@ -10,7 +10,8 @@ import {
 	nodeClaim,
 	nuclearPlant,
 	powerPlant,
-	trainStation
+	trainStation,
+	dronePort
 } from '#lib/server/db/schema.ts';
 import { loadMapData, num, oneOf, str } from '#lib/server/repo.ts';
 import type { Actions, PageServerLoad } from './$types';
@@ -93,7 +94,13 @@ export const actions: Actions = {
 		const y = coord(fd, 'y');
 		if (!name || x === null || y === null)
 			return fail(400, { error: 'Station needs a name and a position' });
-		await db.insert(trainStation).values({ name, x, y, factoryId: str(fd, 'factoryId') || null });
+		await db.insert(trainStation).values({
+			name,
+			x,
+			y,
+			factoryId: str(fd, 'factoryId') || null,
+			flow: oneOf(str(fd, 'flow'), TRAIN_FLOWS, 'in')
+		});
 	},
 
 	moveStation: async ({ request }) => {
@@ -105,5 +112,32 @@ export const actions: Actions = {
 			.update(trainStation)
 			.set({ x, y })
 			.where(eq(trainStation.id, str(fd, 'id')));
+	},
+
+	addPort: async ({ request }) => {
+		const fd = await request.formData();
+		const name = str(fd, 'name');
+		const x = coord(fd, 'x');
+		const y = coord(fd, 'y');
+		if (!name || x === null || y === null)
+			return fail(400, { error: 'Drone port needs a name and a position' });
+		await db.insert(dronePort).values({
+			name,
+			x,
+			y,
+			entityId: str(fd, 'entityId') || null,
+			flow: oneOf(str(fd, 'flow'), PORT_FLOWS, 'both')
+		});
+	},
+
+	movePort: async ({ request }) => {
+		const fd = await request.formData();
+		const x = coord(fd, 'x');
+		const y = coord(fd, 'y');
+		if (x === null || y === null) return fail(400, { error: 'Invalid position' });
+		await db
+			.update(dronePort)
+			.set({ x, y })
+			.where(eq(dronePort.id, str(fd, 'id')));
 	}
 };

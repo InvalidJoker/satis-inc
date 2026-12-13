@@ -14,6 +14,7 @@ export const load: LayoutServerLoad = async () => {
 		connections,
 		claims: map.claims,
 		stations: map.stations,
+		ports: map.ports,
 		lines: map.lines.map((l) => ({ id: l.id, name: l.name, color: l.color })),
 		power: {
 			generated: entities.reduce((s, e) => s + e.powerMw, 0),

@@ -1,7 +1,17 @@
-import { integer, primaryKey, real, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 import {
+	integer,
+	primaryKey,
+	real,
+	sqliteTable,
+	text,
+	type AnySQLiteColumn
+} from 'drizzle-orm/sqlite-core';
+import {
+	DRONE_FUELS,
 	FACTORY_STATUSES,
 	PLUTONIUM_WASTE,
+	PORT_FLOWS,
+	TRAIN_FLOWS,
 	POWER_KINDS,
 	TRANSPORTS,
 	URANIUM_WASTE
@@ -60,7 +70,11 @@ export const connection = sqliteTable('connection', {
 	rate: real('rate').notNull(),
 	transport: text('transport', { enum: TRANSPORTS }).notNull().default('belt'),
 	/** Train line carrying it, for train transport. */
-	lineId: text('line_id').references(() => trainLine.id, { onDelete: 'set null' })
+	lineId: text('line_id').references(() => trainLine.id, { onDelete: 'set null' }),
+	/** Home port of the drone carrying it, for drone transport. */
+	droneId: text('drone_id').references((): AnySQLiteColumn => dronePort.id, {
+		onDelete: 'set null'
+	})
 });
 
 export const nuclearPlant = sqliteTable('nuclear_plant', {
@@ -131,12 +145,31 @@ export const claimFactory = sqliteTable(
 	(t) => [primaryKey({ columns: [t.claimId, t.factoryId] })]
 );
 
+/** A drone port with its one drone, flying to one destination port. */
+export const dronePort = sqliteTable('drone_port', {
+	id: id(),
+	name: text('name').notNull(),
+	/** Map position, Unreal units. */
+	x: real('x').notNull(),
+	y: real('y').notNull(),
+	/** Factory or plant it serves (any entity id, no foreign key). */
+	entityId: text('entity_id'),
+	flow: text('flow', { enum: PORT_FLOWS }).notNull().default('both'),
+	targetId: text('target_id').references((): AnySQLiteColumn => dronePort.id, {
+		onDelete: 'set null'
+	}),
+	fuel: text('fuel', { enum: DRONE_FUELS }).notNull().default('battery'),
+	notes: text('notes').notNull().default(''),
+	createdAt: createdAt()
+});
+
 export const trainStation = sqliteTable('train_station', {
 	id: id(),
 	name: text('name').notNull(),
 	x: real('x').notNull(),
 	y: real('y').notNull(),
 	factoryId: text('factory_id').references(() => factory.id, { onDelete: 'set null' }),
+	flow: text('flow', { enum: TRAIN_FLOWS }).notNull().default('in'),
 	notes: text('notes').notNull().default(''),
 	createdAt: createdAt()
 });
@@ -146,6 +179,11 @@ export const trainLine = sqliteTable('train_line', {
 	name: text('name').notNull(),
 	color: text('color').notNull().default('#f99d3b'),
 	trains: integer('trains').notNull().default(1),
+	/** Cars per train. */
+	freightCars: integer('freight_cars').notNull().default(1),
+	fluidCars: integer('fluid_cars').notNull().default(0),
+	/** Measured round trip in minutes; estimated from the map when null. */
+	tripMinutes: real('trip_minutes'),
 	notes: text('notes').notNull().default(''),
 	createdAt: createdAt()
 });
@@ -158,9 +196,18 @@ export const trainStop = sqliteTable('train_stop', {
 	stationId: text('station_id')
 		.notNull()
 		.references(() => trainStation.id, { onDelete: 'cascade' }),
-	position: integer('position').notNull().default(0),
-	/** Free text cargo, e.g. "Load: Steel Beam 60/min" */
-	cargo: text('cargo').notNull().default('')
+	position: integer('position').notNull().default(0)
+});
+
+/** Items a train loads or unloads at a stop, per minute. Direction comes from the station. */
+export const trainCargo = sqliteTable('train_cargo', {
+	id: id(),
+	stopId: text('stop_id')
+		.notNull()
+		.references(() => trainStop.id, { onDelete: 'cascade' }),
+	/** Item name, as in factory inputs and outputs. */
+	item: text('item').notNull(),
+	rate: real('rate').notNull()
 });
 
 /** Key/value app settings. */

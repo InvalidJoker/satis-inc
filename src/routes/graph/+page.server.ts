@@ -34,8 +34,17 @@ export const actions: Actions = {
 			item,
 			rate,
 			transport,
-			lineId: transport === 'train' ? str(fd, 'lineId') || null : null
+			lineId: transport === 'train' ? str(fd, 'lineId') || null : null,
+			droneId: transport === 'drone' ? str(fd, 'droneId') || null : null
 		});
+	},
+
+	setDrone: async ({ request }) => {
+		const fd = await request.formData();
+		await db
+			.update(connection)
+			.set({ droneId: str(fd, 'droneId') || null })
+			.where(eq(connection.id, str(fd, 'id')));
 	},
 
 	setLine: async ({ request }) => {

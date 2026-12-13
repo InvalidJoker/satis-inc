@@ -12,6 +12,7 @@
 		Map as MapIcon,
 		Network,
 		TrainFront,
+		Drone,
 		Settings
 	} from '@lucide/svelte';
 	import Inspector from '#lib/components/Inspector.svelte';
@@ -26,6 +27,7 @@
 		{ href: '/graph', label: 'Logistics graph', icon: Network },
 		{ href: '/map', label: 'World map', icon: MapIcon },
 		{ href: '/trains', label: 'Trains', icon: TrainFront },
+		{ href: '/drones', label: 'Drones', icon: Drone },
 		{ href: '/settings', label: 'Settings', icon: Settings }
 	];
 

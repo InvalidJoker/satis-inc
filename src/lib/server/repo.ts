@@ -75,12 +75,14 @@ export function setSetting(key: string, value: unknown) {
 /* Map and trains */
 
 export async function loadMapData() {
-	const [claims, feeds, stations, lines, stops] = await Promise.all([
+	const [claims, feeds, stations, lines, stops, ports, cargo] = await Promise.all([
 		db.select().from(t.nodeClaim),
 		db.select().from(t.claimFactory),
 		db.select().from(t.trainStation).orderBy(asc(t.trainStation.name)),
 		db.select().from(t.trainLine).orderBy(asc(t.trainLine.name)),
-		db.select().from(t.trainStop).orderBy(asc(t.trainStop.position))
+		db.select().from(t.trainStop).orderBy(asc(t.trainStop.position)),
+		db.select().from(t.dronePort).orderBy(asc(t.dronePort.name)),
+		db.select().from(t.trainCargo).orderBy(asc(t.trainCargo.item))
 	]);
 	return {
 		claims: claims.map((c) => ({
@@ -89,10 +91,13 @@ export async function loadMapData() {
 			factoryIds: feeds.filter((f) => f.claimId === c.id).map((f) => f.factoryId)
 		})),
 		stations: stations.map((s) => ({ ...s, createdAt: s.createdAt.getTime() })),
+		ports: ports.map((p) => ({ ...p, createdAt: p.createdAt.getTime() })),
 		lines: lines.map((l) => ({
 			...l,
 			createdAt: l.createdAt.getTime(),
-			stops: stops.filter((s) => s.lineId === l.id)
+			stops: stops
+				.filter((s) => s.lineId === l.id)
+				.map((s) => ({ ...s, cargo: cargo.filter((c) => c.stopId === s.id) }))
 		}))
 	};
 }
