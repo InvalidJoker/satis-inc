@@ -1,10 +1,10 @@
 <script lang="ts">
-	import { ITEMS, RESOURCE_COLORS, itemId } from '#lib/data/game/index.ts';
+	import { RESOURCE_COLORS, itemId, itemName } from '#lib/data/game/index.ts';
 
 	/** Item class id (Desc_OreIron_C) or display name (Iron Ore). */
 	let { item, size = 20 }: { item: string; size?: number } = $props();
 
-	let name = $derived(ITEMS[item]?.name ?? item);
+	let name = $derived(itemName(item));
 	let file = $derived(name.replaceAll(' ', '_'));
 	let src = $derived(
 		`https://satisfactory.wiki.gg/images/thumb/${encodeURIComponent(file)}.png/64px-${encodeURIComponent(file)}.png`
@@ -14,7 +14,7 @@
 		void src;
 		failed = false;
 	});
-	let color = $derived(RESOURCE_COLORS[ITEMS[item] ? item : itemId(item)] ?? 'var(--panel-3)');
+	let color = $derived(RESOURCE_COLORS[item] ?? RESOURCE_COLORS[itemId(item)] ?? 'var(--panel-3)');
 </script>
 
 {#if failed}

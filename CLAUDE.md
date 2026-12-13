@@ -27,7 +27,7 @@ SSE on `/live` (`src/lib/server/live.ts`). `src/hooks.server.ts` broadcasts afte
 - Nuclear: `src/lib/data/nuclear.ts` (verify against satisfactory.wiki.gg before changing).
 - Calculations are pure functions: `nuclear-calc.ts`, `power-calc.ts`, `factory-calc.ts`, `production/solver.ts`, `production/plan.ts`.
 - Recipes: `src/lib/data/game/recipes.json` (greeny/SatisfactoryTools, via `scripts/trim-game-data.py`). Nodes: `nodes.json` (rockfactory/satisfactory-logistics). Never use SCIM (satisfactory-calculator.com) data or tiles.
-- Icons and the world map load from satisfactory.wiki.gg at runtime; never bundle them. Map coordinates are Unreal cm (`src/lib/map.ts`).
+- Icons load from satisfactory.wiki.gg at runtime; the world map is proxied by `/map/world.webp`. Never bundle them. Map coordinates are Unreal cm (`src/lib/map.ts`).
 
 ## Planned
 

@@ -26,5 +26,3 @@ vite.config.ts.timestamp-*
 *.db
 *.db-*
 
-# Uploaded map image
-/uploads

@@ -73,6 +73,7 @@ export function imageTileLayer(
 
 	return new Tiles({
 		bounds: L.latLngBounds(latLngBounds as Leaflet.LatLngBoundsLiteral),
+		minZoom: map.getMinZoom(),
 		updateWhenZooming: false,
 		keepBuffer: 4,
 		noWrap: true,

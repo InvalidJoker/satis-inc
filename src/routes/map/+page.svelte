@@ -15,13 +15,13 @@
 		extractorPower,
 		extractorsFor
 	} from '#lib/data/extraction.ts';
-	import { WIKI_MAP_URL, fromLatLng, toLatLng } from '#lib/map.ts';
+	import { MAP_BOUNDS, fromLatLng, toLatLng } from '#lib/map.ts';
 	import { imageTileLayer } from '#lib/map-tiles.ts';
 	import ItemIcon from '#lib/components/ItemIcon.svelte';
 	import ItemLabel from '#lib/components/ItemLabel.svelte';
 	import type { PageProps } from './$types';
 
-	let { data, form }: PageProps = $props();
+	let { data }: PageProps = $props();
 
 	/* Filters and layers */
 	const resources = [...new Set(NODES.map((n) => n.r))].sort((a, b) =>
@@ -66,9 +66,21 @@
 			{ nodes: number; claimed: number; rate: number; online: number; max: number }
 		>();
 		for (const n of NODES) {
-			if (n.t === 'geyser' || n.t === 'frackingCore') continue;
+			if (n.t === 'frackingCore') continue;
 			const row = rows.get(n.r) ?? { nodes: 0, claimed: 0, rate: 0, online: 0, max: 0 };
 			row.nodes++;
+			// Geysers count MW instead of items.
+			if (n.t === 'geyser') {
+				const mw = GEOTHERMAL_MW[n.p];
+				row.max += mw;
+				for (const c of claimsByNode.get(n.id) ?? []) {
+					row.rate += mw;
+					if (c.status === 'online') row.online += mw;
+				}
+				if (claimsByNode.has(n.id)) row.claimed++;
+				rows.set(n.r, row);
+				continue;
+			}
 			const best = extractorsFor(n.t, n.r)
 				.filter((e) => e.rate[n.p] > 0)
 				.at(-1);
@@ -93,7 +105,7 @@
 	let imageLayer: Leaflet.GridLayer | null = null;
 	let renderer: Leaflet.Canvas;
 
-	const bounds = (b = data.map.bounds) =>
+	const bounds = (b = MAP_BOUNDS) =>
 		[toLatLng(b.xMin, b.yMin), toLatLng(b.xMax, b.yMax)] as [[number, number], [number, number]];
 
 	const landBounds = () => {
@@ -110,8 +122,10 @@
 		import('leaflet').then((mod) => {
 			if (disposed) return;
 			L = mod.default ?? mod;
+			// One canvas for all vectors; a second one on top would swallow node clicks.
 			renderer = L.canvas({ padding: 0.5 });
 			const m = L.map(el, {
+				renderer,
 				crs: L.CRS.Simple,
 				minZoom: -4,
 				maxZoom: 4,
@@ -119,8 +133,7 @@
 				zoomDelta: 0.5,
 				wheelPxPerZoomLevel: 120,
 				attributionControl: false,
-				zoomControl: false,
-				preferCanvas: true
+				zoomControl: false
 			});
 			L.control.zoom({ position: 'bottomright' }).addTo(m);
 			// Fit to the resource nodes, not the ocean.
@@ -180,7 +193,7 @@
 		await invalidateAll();
 	}
 
-	// Uploaded image, else wiki map, else grid.
+	// World map, or a grid if it fails to load.
 	$effect(() => {
 		if (!map) return;
 		const b = bounds();
@@ -196,7 +209,7 @@
 				interactive: false
 			}).addTo(groups.grid);
 			const step = 50000;
-			const { xMin, xMax, yMin, yMax } = data.map.bounds;
+			const { xMin, xMax, yMin, yMax } = MAP_BOUNDS;
 			for (let x = Math.ceil(xMin / step) * step; x <= xMax; x += step) {
 				L.polyline([toLatLng(x, yMin), toLatLng(x, yMax)], {
 					color: '#2d3036',
@@ -212,8 +225,7 @@
 				}).addTo(groups.grid);
 			}
 		};
-		const url = data.map.image ? `/map/image/${data.map.image}` : WIKI_MAP_URL;
-		const layer = imageTileLayer(L, map, url, data.map.bounds, b, () => {
+		const layer = imageTileLayer(L, map, '/map/world.webp', MAP_BOUNDS, b, () => {
 			layer.remove();
 			drawGrid();
 		}).addTo(map);
@@ -281,7 +293,7 @@
 				.addTo(g);
 			// Lines from the factory to the nodes it extracts from.
 			for (const c of data.claims) {
-				if (c.factoryId !== f.id) continue;
+				if (!c.factoryIds.includes(f.id)) continue;
 				const n = NODE_BY_ID.get(c.nodeId);
 				if (n)
 					L.polyline([pos, toLatLng(n.x, n.y)], {
@@ -365,7 +377,6 @@
 		map?.setView(toLatLng(x, y), Math.max(map.getZoom(), 0));
 	}
 	let unplaced = $derived(data.factories.filter((f) => f.mapX === null));
-	let showCalibrate = $state(false);
 
 	// Remembered per browser.
 	let toolsOpen = $state(true);
@@ -482,7 +493,7 @@
 											0
 										)}"
 									>
-										{fmt(u.rate, 0)}
+										{fmt(u.rate, 0)}{r === 'Desc_GeothermalEnergy_C' ? ' MW' : ''}
 									</td>
 								</tr>
 							{/each}
@@ -492,60 +503,6 @@
 						Used = nodes with a planned extractor. Hover a rate for the maximum with the best
 						extractor at 250%.
 					</div>
-
-					<h3>Map image</h3>
-					{#if form?.error}<div class="alert bad">{form.error}</div>{/if}
-					<form
-						method="POST"
-						action="?/uploadImage"
-						enctype="multipart/form-data"
-						use:enhance
-						class="stack"
-					>
-						<input type="file" name="image" accept="image/png,image/jpeg,image/webp" required />
-						<button class="btn ghost">
-							{data.map.image ? 'Replace image' : 'Upload own image'}
-						</button>
-					</form>
-					{#if data.map.image}
-						<form method="POST" action="?/removeImage" use:enhance>
-							<button class="btn ghost danger">Remove image</button>
-						</form>
-					{/if}
-					<div class="muted small">
-						By default the map loads the world map from the Satisfactory wiki. An uploaded image
-						replaces it and is stored locally in <code>uploads/</code>.
-					</div>
-					<button class="link" onclick={() => (showCalibrate = !showCalibrate)}>
-						{showCalibrate ? 'Hide' : 'Calibrate'} image bounds
-					</button>
-					{#if showCalibrate}
-						<form method="POST" action="?/bounds" use:enhance class="stack">
-							<div class="form-row">
-								<label>
-									X min <input name="xMin" type="number" step="any" value={data.map.bounds.xMin} />
-								</label>
-								<label>
-									X max <input name="xMax" type="number" step="any" value={data.map.bounds.xMax} />
-								</label>
-							</div>
-							<div class="form-row">
-								<label>
-									Y min <input name="yMin" type="number" step="any" value={data.map.bounds.yMin} />
-								</label>
-								<label>
-									Y max <input name="yMax" type="number" step="any" value={data.map.bounds.yMax} />
-								</label>
-							</div>
-							<div class="row">
-								<button class="btn ghost">Save bounds</button>
-								<button class="btn ghost" name="reset" value="1">Reset</button>
-							</div>
-							<div class="muted small">
-								World coordinates (cm) of the image's left, right, top and bottom edges.
-							</div>
-						</form>
-					{/if}
 				</div>
 			</div>
 		{:else}
@@ -589,6 +546,19 @@
 			</form>
 		{/if}
 
+		{#snippet feeds(ids: string[])}
+			<fieldset class="checks feeds">
+				<legend>Feeds factories</legend>
+				{#each data.factories as f (f.id)}
+					<label>
+						<input type="checkbox" name="factoryId" value={f.id} checked={ids.includes(f.id)} />
+						{f.name}
+					</label>
+				{:else}
+					<span class="muted small">No factories yet.</span>
+				{/each}
+			</fieldset>
+		{/snippet}
 		{#if selNode}
 			{@const claims = claimsByNode.get(selNode.id) ?? []}
 			{@const options = extractorsFor(selNode.t, selNode.r)}
@@ -618,7 +588,14 @@
 					{/if}
 
 					{#each claims as c (c.id)}
-						<form method="POST" action="?/updateClaim" use:enhance class="claim stack">
+						<form
+							method="POST"
+							action="?/updateClaim"
+							use:enhance={() =>
+								({ update }) =>
+									update({ reset: false })}
+							class="claim stack"
+						>
 							<input type="hidden" name="id" value={c.id} />
 							<div class="row">
 								<strong>{EXTRACTOR_BY_ID.get(c.extractor)?.name}</strong>
@@ -644,13 +621,7 @@
 									</select>
 								</label>
 							</div>
-							<label>
-								Feeds factory
-								<select name="factoryId" value={c.factoryId ?? ''}>
-									<option value="">None</option>
-									{#each data.factories as f (f.id)}<option value={f.id}>{f.name}</option>{/each}
-								</select>
-							</label>
+							{@render feeds(c.factoryIds)}
 							<label>Note <input name="note" value={c.note} /></label>
 							<div class="row">
 								<button class="btn ghost">Save</button>
@@ -691,13 +662,7 @@
 									1
 								)} MW
 							</div>
-							<label>
-								Feeds factory
-								<select name="factoryId">
-									<option value="">None</option>
-									{#each data.factories as f (f.id)}<option value={f.id}>{f.name}</option>{/each}
-								</select>
-							</label>
+							{@render feeds([])}
 							<input type="hidden" name="status" value="planned" />
 							<button class="btn">Claim node</button>
 						</form>
@@ -705,7 +670,7 @@
 				</div>
 			</div>
 		{:else if selFactory}
-			{@const claims = data.claims.filter((c) => c.factoryId === selFactory.id)}
+			{@const claims = data.claims.filter((c) => c.factoryIds.includes(selFactory.id))}
 			<div class="float panel">
 				<header>
 					<h2>{selFactory.name}</h2>
@@ -870,6 +835,19 @@
 		letter-spacing: 0;
 		font-size: 0.9rem;
 		color: var(--text);
+	}
+	.feeds {
+		border: 0;
+		padding: 0;
+		margin: 0;
+	}
+	.feeds legend {
+		padding: 0 0 0.25rem;
+		font-family: var(--font-head);
+		text-transform: uppercase;
+		letter-spacing: 0.08em;
+		font-size: 0.78rem;
+		color: var(--muted);
 	}
 	.usage td,
 	.usage th {

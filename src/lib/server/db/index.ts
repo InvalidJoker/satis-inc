@@ -8,9 +8,10 @@ if (!DATABASE_URL) throw new Error('DATABASE_URL is not set');
 
 const client = new Database(DATABASE_URL);
 client.pragma('journal_mode = WAL');
-client.pragma('foreign_keys = ON');
 
 export const db = drizzle(client, { schema });
 
-// Apply drizzle-kit generated migrations on startup.
+// Foreign keys off while migrating: table rebuilds would cascade deletes otherwise.
+client.pragma('foreign_keys = OFF');
 migrate(db, { migrationsFolder: 'drizzle' });
+client.pragma('foreign_keys = ON');

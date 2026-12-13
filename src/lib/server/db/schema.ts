@@ -1,4 +1,4 @@
-import { integer, real, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import { integer, primaryKey, real, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 import { FACTORY_STATUSES, FUELS, POWER_KINDS, TRANSPORTS } from '../../domain';
 
 const id = () =>
@@ -104,13 +104,26 @@ export const powerPlant = sqliteTable('power_plant', {
 export const nodeClaim = sqliteTable('node_claim', {
 	id: id(),
 	nodeId: text('node_id').notNull(),
-	factoryId: text('factory_id').references(() => factory.id, { onDelete: 'set null' }),
 	extractor: text('extractor').notNull(),
 	clock: real('clock').notNull().default(100),
 	status: text('status', { enum: FACTORY_STATUSES }).notNull().default('planned'),
 	note: text('note').notNull().default(''),
 	createdAt: createdAt()
 });
+
+/** Factories fed by a node claim; one extractor can feed several. */
+export const claimFactory = sqliteTable(
+	'claim_factory',
+	{
+		claimId: text('claim_id')
+			.notNull()
+			.references(() => nodeClaim.id, { onDelete: 'cascade' }),
+		factoryId: text('factory_id')
+			.notNull()
+			.references(() => factory.id, { onDelete: 'cascade' })
+	},
+	(t) => [primaryKey({ columns: [t.claimId, t.factoryId] })]
+);
 
 export const trainStation = sqliteTable('train_station', {
 	id: id(),
@@ -144,7 +157,7 @@ export const trainStop = sqliteTable('train_stop', {
 	cargo: text('cargo').notNull().default('')
 });
 
-/** Key/value app settings (map calibration). */
+/** Key/value app settings. */
 export const appSetting = sqliteTable('app_setting', {
 	key: text('key').primaryKey(),
 	value: text('value').notNull()

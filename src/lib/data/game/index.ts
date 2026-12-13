@@ -51,9 +51,15 @@ export const NODES = nodeData as ResourceNode[];
 
 export const RECIPE_BY_ID = new Map(RECIPES.map((r) => [r.id, r]));
 
-const byName = new Map(Object.entries(ITEMS).map(([id, it]) => [it.name, id]));
+// Node resources that are not items.
+const EXTRA_NAMES: Record<string, string> = { Desc_GeothermalEnergy_C: 'Geyser' };
+
+const byName = new Map([
+	...Object.entries(ITEMS).map(([id, it]) => [it.name, id] as const),
+	...Object.entries(EXTRA_NAMES).map(([id, name]) => [name, id] as const)
+]);
 export const itemId = (name: string): string => byName.get(name) ?? name;
-export const itemName = (id: string): string => ITEMS[id]?.name ?? id;
+export const itemName = (id: string): string => ITEMS[id]?.name ?? EXTRA_NAMES[id] ?? id;
 export const isLiquid = (id: string): boolean => ITEMS[id]?.liquid ?? false;
 
 /** Recipes able to produce an item (standard first, then alternates). */

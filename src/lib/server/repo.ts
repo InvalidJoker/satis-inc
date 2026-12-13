@@ -77,14 +77,19 @@ export function setSetting(key: string, value: unknown) {
 /* Map and trains */
 
 export async function loadMapData() {
-	const [claims, stations, lines, stops] = await Promise.all([
+	const [claims, feeds, stations, lines, stops] = await Promise.all([
 		db.select().from(t.nodeClaim),
+		db.select().from(t.claimFactory),
 		db.select().from(t.trainStation).orderBy(asc(t.trainStation.name)),
 		db.select().from(t.trainLine).orderBy(asc(t.trainLine.name)),
 		db.select().from(t.trainStop).orderBy(asc(t.trainStop.position))
 	]);
 	return {
-		claims: claims.map((c) => ({ ...c, createdAt: c.createdAt.getTime() })),
+		claims: claims.map((c) => ({
+			...c,
+			createdAt: c.createdAt.getTime(),
+			factoryIds: feeds.filter((f) => f.claimId === c.id).map((f) => f.factoryId)
+		})),
 		stations: stations.map((s) => ({ ...s, createdAt: s.createdAt.getTime() })),
 		lines: lines.map((l) => ({
 			...l,

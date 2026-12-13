@@ -3,27 +3,24 @@ import { eq } from 'drizzle-orm';
 import { FACTORY_STATUSES } from '#lib/domain.ts';
 import { EXTRACTOR_BY_ID } from '#lib/data/extraction.ts';
 import { NODES } from '#lib/data/game/index.ts';
-import { DEFAULT_MAP, type MapSettings } from '#lib/map.ts';
 import { db } from '#lib/server/db/index.ts';
-import { factory, nodeClaim, trainStation } from '#lib/server/db/schema.ts';
-import { deleteMapImage, saveMapImage } from '#lib/server/map-image.ts';
-import {
-	getSetting,
-	loadMapData,
-	loadWorld,
-	num,
-	oneOf,
-	setSetting,
-	str
-} from '#lib/server/repo.ts';
+import { claimFactory, factory, nodeClaim, trainStation } from '#lib/server/db/schema.ts';
+import { loadMapData, loadWorld, num, oneOf, str } from '#lib/server/repo.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 const nodeIds = new Set(NODES.map((n) => n.id));
 
+/** Replace the factories a claim feeds. */
+async function setFeeds(claimId: string, fd: FormData) {
+	const ids = [...new Set(fd.getAll('factoryId').map(String).filter(Boolean))];
+	await db.delete(claimFactory).where(eq(claimFactory.claimId, claimId));
+	if (ids.length)
+		await db.insert(claimFactory).values(ids.map((factoryId) => ({ claimId, factoryId })));
+}
+
 export const load: PageServerLoad = async () => {
 	const [world, map] = await Promise.all([loadWorld(), loadMapData()]);
 	return {
-		map: getSetting<MapSettings>('map', DEFAULT_MAP),
 		factories: world.factories.map((f) => ({
 			id: f.id,
 			name: f.name,
@@ -42,56 +39,23 @@ const coord = (fd: FormData, key: string) => {
 };
 
 export const actions: Actions = {
-	uploadImage: async ({ request }) => {
-		const file = (await request.formData()).get('image');
-		if (!(file instanceof File) || file.size === 0)
-			return fail(400, { error: 'Choose an image file' });
-		if (file.size > 80 * 1024 * 1024) return fail(400, { error: 'Image is larger than 80 MB' });
-		const current = getSetting<MapSettings>('map', DEFAULT_MAP);
-		let name: string;
-		try {
-			name = await saveMapImage(file);
-		} catch (e) {
-			return fail(400, { error: e instanceof Error ? e.message : 'Upload failed' });
-		}
-		await deleteMapImage(current.image);
-		setSetting('map', { ...current, image: name });
-	},
-
-	removeImage: async () => {
-		const current = getSetting<MapSettings>('map', DEFAULT_MAP);
-		await deleteMapImage(current.image);
-		setSetting('map', { ...current, image: null });
-	},
-
-	bounds: async ({ request }) => {
-		const fd = await request.formData();
-		const current = getSetting<MapSettings>('map', DEFAULT_MAP);
-		const b = {
-			xMin: num(fd, 'xMin', DEFAULT_MAP.bounds.xMin),
-			xMax: num(fd, 'xMax', DEFAULT_MAP.bounds.xMax),
-			yMin: num(fd, 'yMin', DEFAULT_MAP.bounds.yMin),
-			yMax: num(fd, 'yMax', DEFAULT_MAP.bounds.yMax)
-		};
-		if (b.xMax <= b.xMin || b.yMax <= b.yMin)
-			return fail(400, { error: 'Max must be larger than min' });
-		setSetting('map', { ...current, bounds: str(fd, 'reset') ? DEFAULT_MAP.bounds : b });
-	},
-
 	claim: async ({ request }) => {
 		const fd = await request.formData();
 		const nodeId = str(fd, 'nodeId');
 		const extractor = str(fd, 'extractor');
 		if (!nodeIds.has(nodeId) || !EXTRACTOR_BY_ID.has(extractor))
 			return fail(400, { error: 'Unknown node or extractor' });
-		await db.insert(nodeClaim).values({
-			nodeId,
-			extractor,
-			clock: Math.min(250, Math.max(1, num(fd, 'clock', 100))),
-			status: oneOf(str(fd, 'status'), FACTORY_STATUSES, 'planned'),
-			factoryId: str(fd, 'factoryId') || null,
-			note: str(fd, 'note')
-		});
+		const [claim] = await db
+			.insert(nodeClaim)
+			.values({
+				nodeId,
+				extractor,
+				clock: Math.min(250, Math.max(1, num(fd, 'clock', 100))),
+				status: oneOf(str(fd, 'status'), FACTORY_STATUSES, 'planned'),
+				note: str(fd, 'note')
+			})
+			.returning({ id: nodeClaim.id });
+		await setFeeds(claim.id, fd);
 	},
 
 	updateClaim: async ({ request }) => {
@@ -101,10 +65,10 @@ export const actions: Actions = {
 			.set({
 				clock: Math.min(250, Math.max(1, num(fd, 'clock', 100))),
 				status: oneOf(str(fd, 'status'), FACTORY_STATUSES, 'planned'),
-				factoryId: str(fd, 'factoryId') || null,
 				note: str(fd, 'note')
 			})
 			.where(eq(nodeClaim.id, str(fd, 'id')));
+		await setFeeds(str(fd, 'id'), fd);
 	},
 
 	unclaim: async ({ request }) => {

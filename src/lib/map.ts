@@ -1,4 +1,4 @@
-/** Map calibration: world bounds (Unreal cm) covered by the map image. */
+/** World bounds (Unreal cm) covered by the map image. */
 export interface MapBounds {
 	xMin: number;
 	xMax: number;
@@ -6,23 +6,16 @@ export interface MapBounds {
 	yMax: number;
 }
 
-/** Full map extent used by common in-game map extractions. */
-export const DEFAULT_BOUNDS: MapBounds = {
+/** Extent of the wiki world map. */
+export const MAP_BOUNDS: MapBounds = {
 	xMin: -324698.832031,
 	xMax: 425301.832031,
 	yMin: -375000,
 	yMax: 375000
 };
 
-/** Wiki world map (4096×4096), loaded at runtime. */
+/** Wiki world map (4096×4096), proxied by `/map/world.webp`. */
 export const WIKI_MAP_URL = 'https://satisfactory.wiki.gg/images/World_map_v1.2.webp';
-
-export interface MapSettings {
-	image: string | null;
-	bounds: MapBounds;
-}
-
-export const DEFAULT_MAP: MapSettings = { image: null, bounds: DEFAULT_BOUNDS };
 
 /** World units per map unit. */
 export const MAP_SCALE = 1000;
