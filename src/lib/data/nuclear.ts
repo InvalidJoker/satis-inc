@@ -1,7 +1,4 @@
-/**
- * Satisfactory 1.0 nuclear and support data, verified against satisfactory.wiki.gg.
- * Rates are per minute at 100% clock. Nuclear plants scale linearly with clock.
- */
+/** Satisfactory 1.0 nuclear data (satisfactory.wiki.gg). Per minute at 100% clock. */
 import type { Fuel } from '#lib/domain.ts';
 
 export const REACTOR_MW = 2500;
@@ -121,7 +118,7 @@ export const PIPES = [
 	{ name: 'Mk.2', rate: 600 }
 ];
 
-/** Smallest belt or pipe tier that carries the rate; above the top tier, parallel lines of it. */
+/** Smallest belt or pipe tier for the rate; parallel top-tier lines above it. */
 export function transportFor(
 	rate: number,
 	liquid: boolean
@@ -143,7 +140,7 @@ export const RAD_CAP = 45;
 /** An iodine filter lasts this many seconds at capped intensity. */
 export const FILTER_SECONDS_AT_CAP = 12;
 
-/** Intensity at distance x metres from a point source of the given activity (count x decay). */
+/** Intensity x metres from a point source (activity = count x decay). */
 export function radiationAt(activity: number, metres: number): number {
 	const x = Math.max(0.5, metres);
 	return (activity * Math.exp(-x / 80)) / (4 * Math.PI * x * x);

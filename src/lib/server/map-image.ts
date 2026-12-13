@@ -13,7 +13,7 @@ export const CONTENT_TYPES: Record<string, string> = {
 	webp: 'image/webp'
 };
 
-/** Store the uploaded map image locally (never committed); returns its file name. */
+/** Store the uploaded map image; returns its file name. */
 export async function saveMapImage(file: File): Promise<string> {
 	const ext = TYPES[file.type];
 	if (!ext) throw new Error('Use a PNG, JPEG or WebP image');

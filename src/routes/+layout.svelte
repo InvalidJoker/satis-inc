@@ -23,10 +23,10 @@
 
 	onMount(connectLive);
 
-	// Map-like pages use the whole content area without page padding.
+	// Full-bleed pages.
 	let full = $derived(['/map', '/graph'].some((p) => page.url.pathname.startsWith(p)));
 
-	// Collapsed sidebar shows icons only; remembered per browser.
+	// Remembered per browser.
 	let collapsed = $state(false);
 	onMount(() => {
 		collapsed = localStorage.getItem('satis-inc.sidebar') === 'collapsed';

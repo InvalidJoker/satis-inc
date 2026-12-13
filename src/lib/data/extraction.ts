@@ -1,4 +1,4 @@
-/** Extraction buildings, Satisfactory 1.0 (satisfactory.wiki.gg). Rates per minute at 100% clock. */
+/** Extractors, Satisfactory 1.0. Per minute at 100% clock. */
 import type { NodeType, Purity } from '#lib/data/game/index.ts';
 
 export interface Extractor {
@@ -98,7 +98,7 @@ export function extractionRate(extractorId: string, purity: Purity, clock: numbe
 	return e.rate[purity] * c;
 }
 
-/** Power draw (MW) of an extractor at a clock speed, using the 1.321928 exponent. */
+/** Power draw (MW) at a clock speed. */
 export function extractorPower(extractorId: string, clock: number): number {
 	const e = EXTRACTOR_BY_ID.get(extractorId);
 	if (!e) return 0;

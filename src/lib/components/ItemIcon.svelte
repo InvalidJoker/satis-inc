@@ -6,7 +6,6 @@
 
 	let name = $derived(ITEMS[item]?.name ?? item);
 	let file = $derived(name.replaceAll(' ', '_'));
-	// Icons are loaded from the Satisfactory wiki at runtime; they are not bundled.
 	let src = $derived(
 		`https://satisfactory.wiki.gg/images/thumb/${encodeURIComponent(file)}.png/64px-${encodeURIComponent(file)}.png`
 	);

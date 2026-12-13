@@ -1,8 +1,4 @@
-/**
- * Fuel, coal and biomass generators, Satisfactory 1.0.
- * Energy values (MJ per item or m³) and generator outputs come from greeny/SatisfactoryTools
- * data1.0.json (MIT). Rates match satisfactory.wiki.gg (e.g. Fuel Generator: 20 m³/min Fuel).
- */
+/** Fuel, coal and biomass generators, Satisfactory 1.0 (greeny/SatisfactoryTools, MIT). */
 import type { PowerKind } from '#lib/domain.ts';
 
 export interface PowerFuel {
@@ -69,7 +65,7 @@ export const KIND_LABELS: Record<PowerKind, string> = {
 	biomass: 'Biomass'
 };
 
-/** Generators can be overclocked to 250% with power shards; output and fuel scale linearly. */
+/** Overclock up to 250%; output and fuel scale linearly. */
 export const GENERATOR_MAX_CLOCK = 250;
 
 export const fuelFor = (kind: PowerKind, item: string): PowerFuel =>

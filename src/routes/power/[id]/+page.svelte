@@ -13,7 +13,7 @@
 
 	let { data, form }: PageProps = $props();
 
-	// Only reset the draft when this plant's saved values change.
+	// Only reset the draft when this plant changes.
 	const fromData = () => ({ ...data.plant, s: parseChain(data.plant.settings) });
 	const snapshot = () => JSON.stringify(data.plant);
 	let draft = $state(fromData());

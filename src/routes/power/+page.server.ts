@@ -27,7 +27,7 @@ export const actions: Actions = {
 				location: str(fd, 'location')
 			})
 			.returning({ id: powerPlant.id });
-		// Fuel plants open in the planner; coal and biomass stay on the overview.
+		// Only fuel plants open the planner.
 		if (kind === 'fuel') redirect(303, `/power/${row.id}`);
 		return { created: true };
 	}

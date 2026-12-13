@@ -20,8 +20,7 @@
 
 	let { data, form }: PageProps = $props();
 
-	// Only reset the draft when this plant's saved values change, so live updates
-	// about other plants don't wipe unsaved edits.
+	// Only reset the draft when this plant changes.
 	const fromData = () => ({ ...data.plant, s: parseSettings(data.plant.settings) });
 	const snapshot = () => JSON.stringify({ ...data.plant, reservations: undefined });
 	let draft = $state(fromData());

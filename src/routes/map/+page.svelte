@@ -59,7 +59,7 @@
 		return n ? extractionRate(c.extractor, n.p, c.clock) : 0;
 	};
 
-	/** Usage per resource: planned/built extraction vs. what all nodes could give with Mk.3 at 250%. */
+	/** Extraction per resource vs. all nodes at Mk.3 250%. */
 	let usage = $derived.by(() => {
 		const rows = new Map<
 			string,
@@ -123,7 +123,7 @@
 				preferCanvas: true
 			});
 			L.control.zoom({ position: 'bottomright' }).addTo(m);
-			// Start on the land (all resource nodes), not the whole square image with its ocean.
+			// Fit to the resource nodes, not the ocean.
 			m.fitBounds(landBounds(), {
 				paddingTopLeft: [toolsOpen ? 344 : 8, 8],
 				paddingBottomRight: [8, 8]
@@ -134,7 +134,7 @@
 			m.on('click', (e: Leaflet.LeafletMouseEvent) =>
 				onMapClick(fromLatLng(e.latlng.lat, e.latlng.lng))
 			);
-			// Update the coordinate readout at most once per frame.
+			// Throttle to one update per frame.
 			let pendingMove: Leaflet.LatLng | null = null;
 			m.on('mousemove', (e: Leaflet.LeafletMouseEvent) => {
 				if (!pendingMove)
@@ -180,7 +180,7 @@
 		await invalidateAll();
 	}
 
-	// Background: uploaded image, else the wiki's world map, else a plain grid.
+	// Uploaded image, else wiki map, else grid.
 	$effect(() => {
 		if (!map) return;
 		const b = bounds();
@@ -367,7 +367,7 @@
 	let unplaced = $derived(data.factories.filter((f) => f.mapX === null));
 	let showCalibrate = $state(false);
 
-	// Toolbar visibility is remembered per browser.
+	// Remembered per browser.
 	let toolsOpen = $state(true);
 	onMount(() => {
 		toolsOpen = localStorage.getItem('satis-inc.map-tools') !== 'hidden';

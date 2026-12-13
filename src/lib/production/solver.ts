@@ -79,7 +79,7 @@ export function solve(targets: Record<string, number>, opts: SolveOptions = {}):
 		return net;
 	};
 
-	// Fixed-point iteration: grow recipes for unmet demand, shrink them when byproducts cover it.
+	// Iterate until demand and byproducts balance.
 	for (let iter = 0; iter < 500; iter++) {
 		const net = balance();
 		let changed = false;
@@ -150,7 +150,6 @@ export function solve(targets: Record<string, number>, opts: SolveOptions = {}):
 			clock: (machines / build) * 100,
 			sloops: s,
 			amp: mult,
-			// Power scales with clock^1.321929 per machine (underclocked machines use less).
 			powerMw: build * r.mw * (machines / build) ** 1.321929 * powerMult,
 			inputs: r.in.map(([i, a]) => [i, c * a]),
 			outputs: r.out.map(([i, a]) => [i, c * a * mult]),

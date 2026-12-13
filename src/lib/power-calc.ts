@@ -1,4 +1,4 @@
-/** Fuel, coal and biomass plants: consumption, and for fuel plants the full production chain. */
+/** Fuel, coal and biomass plants, plus the fuel production chain. */
 import type { PowerKind } from '#lib/domain.ts';
 import { RAW, isLiquid } from '#lib/data/game/index.ts';
 import { WATER_EXTRACTOR } from '#lib/data/nuclear.ts';
@@ -64,7 +64,7 @@ export function computePowerPlant(p: PowerPlantInput): PowerResult {
 	const waterExtractors = Math.ceil(water / WATER_EXTRACTOR.rate - 1e-9);
 	const powerMw = n * gen.mw * factor;
 
-	// Fuel plants plan the refinery chain from crude oil (or biomass); raw fuels are only consumed.
+	// Only fuel plants get a production chain.
 	const chain =
 		p.kind === 'fuel' && !RAW.has(fuel.item) ? solve({ [fuel.item]: fuelRate }, settings) : null;
 	const extraction = chain ? extractionFor(chain.raw, settings) : [];

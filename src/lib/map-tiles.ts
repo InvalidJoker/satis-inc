@@ -2,9 +2,7 @@ import type * as Leaflet from 'leaflet';
 import { fromLatLng, type MapBounds } from '#lib/map.ts';
 
 /**
- * Show one large image as 256 px canvas tiles cut on demand. Leaflet's ImageOverlay scales the
- * whole image during zoom (up to ~12,000 px wide), which makes zooming stutter; tiles only draw
- * what is visible at screen resolution. Works without CORS: a tainted canvas still displays.
+ * Cuts one large image into 256 px canvas tiles on demand. ImageOverlay stutters when zooming.
  */
 export function imageTileLayer(
 	L: typeof Leaflet,

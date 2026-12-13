@@ -1,4 +1,4 @@
-/** Shared planning helpers for production chains: extraction estimates and belt/pipe sizing. */
+/** Extraction estimates and belt/pipe sizing. */
 import { isLiquid } from '#lib/data/game/index.ts';
 import { EXTRACTOR_BY_ID } from '#lib/data/extraction.ts';
 import { WATER_EXTRACTOR, transportFor } from '#lib/data/nuclear.ts';
@@ -48,7 +48,7 @@ export const flow = (label: string, item: string, rate: number): Flow => ({
 	...transportFor(rate, isLiquid(item))
 });
 
-/** Raw inputs and every step's main output, with the belt or pipe tier they need. */
+/** Belt or pipe tier for raw inputs and each step's output. */
 export function chainFlows(chain: Solution): Flow[] {
 	const flows: Flow[] = [];
 	for (const [item, rate] of Object.entries(chain.raw))
@@ -60,7 +60,7 @@ export function chainFlows(chain: Solution): Flow[] {
 	return flows;
 }
 
-/** How many nodes of each purity cover the raw demand, and the extraction power. */
+/** Nodes per purity to cover raw demand, and extraction power. */
 export function extractionFor(raw: Record<string, number>, s: ChainSettings): Extraction[] {
 	const miner = EXTRACTOR_BY_ID.get(s.miner)!;
 	const oil = EXTRACTOR_BY_ID.get('oil-extractor')!;

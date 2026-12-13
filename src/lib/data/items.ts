@@ -1,4 +1,4 @@
-/** Satisfactory 1.0 item names used for autocomplete. Free text is still allowed. */
+/** Item names for autocomplete. */
 export const ITEMS = [
 	// Ores and raw
 	'Iron Ore',
@@ -122,7 +122,7 @@ export const ITEMS = [
 	'Smokeless Powder'
 ] as const;
 
-/** Resources extracted on site (miners, extractors); never flagged as missing supply. */
+/** Extracted on site; never flagged as missing supply. */
 export const RAW_RESOURCES = new Set([
 	'Iron Ore',
 	'Copper Ore',

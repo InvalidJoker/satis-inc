@@ -47,7 +47,7 @@ export function sanitizeChain(json: string): string {
 	return JSON.stringify(chainFrom(parse(json)));
 }
 
-/** Parse and clamp nuclear plant settings JSON from a form; unknown keys and ids are dropped. */
+/** Parse and clamp nuclear plant settings JSON from a form. */
 export function sanitizeSettings(json: string): string {
 	const raw = parse(json);
 	const backup = (Array.isArray(raw.backup) ? raw.backup : [])

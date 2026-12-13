@@ -14,7 +14,7 @@ export const DEFAULT_BOUNDS: MapBounds = {
 	yMax: 375000
 };
 
-/** Top-down 1.0 world map (4096×4096), loaded from the Satisfactory wiki at runtime, not bundled. */
+/** Wiki world map (4096×4096), loaded at runtime. */
 export const WIKI_MAP_URL = 'https://satisfactory.wiki.gg/images/World_map_v1.2.webp';
 
 export interface MapSettings {
@@ -24,7 +24,7 @@ export interface MapSettings {
 
 export const DEFAULT_MAP: MapSettings = { image: null, bounds: DEFAULT_BOUNDS };
 
-/** World units per map unit; keeps Leaflet coordinates in a comfortable range. */
+/** World units per map unit. */
 export const MAP_SCALE = 1000;
 
 /** World (x east, y south) to Leaflet [lat, lng] in CRS.Simple. */
