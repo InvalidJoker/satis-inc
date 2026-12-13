@@ -122,7 +122,7 @@
 <div class="page-head">
 	<div class="grow">
 		<div class="kicker">
-			<a href="/nuclear">Nuclear</a> / {draft.location || 'Unassigned location'}
+			<a href="/world?kind=nuclear">Nuclear</a> / {draft.location || 'Unassigned location'}
 		</div>
 		<h1>{data.plant.name}</h1>
 	</div>

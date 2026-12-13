@@ -20,7 +20,7 @@ Satisfactory world manager. SvelteKit 3 (Svelte 5 runes), TypeScript, Drizzle + 
 
 ## Entities
 
-Factories, power plants and nuclear plants are entities (`src/lib/entities.ts`), loaded with their inputs, outputs and power by `src/lib/server/entities.ts` in the root layout. The graph, the map and the shared inspector (`Inspector.svelte`, opened with `inspect(id)`) all use them. Supply lines and extractor links point to any entity id without foreign keys; call `unlinkEntity` when deleting one.
+Factories, power plants and nuclear plants are entities (`src/lib/entities.ts`), loaded with their inputs, outputs and power by `src/lib/server/entities.ts` in the root layout. The graph, the map and the shared inspector (`Inspector.svelte`, opened with `inspect(id)`) all use them. Supply lines and extractor links point to any entity id without foreign keys; call `unlinkEntity` when deleting one. `/world` lists and creates them; each kind keeps its editor page (`/factories/[id]`, `/power/[id]`, `/nuclear/[id]`). Ctrl/⌘K search is `Search.svelte`. Train supply lines can name a train line (`connection.line_id`).
 
 ## Live updates
 

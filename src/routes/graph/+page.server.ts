@@ -27,13 +27,23 @@ export const actions: Actions = {
 		if (!sourceId || !targetId || sourceId === targetId)
 			return fail(400, { error: 'Pick two different nodes' });
 		if (!item || rate <= 0) return fail(400, { error: 'Item and a positive rate are required' });
+		const transport = oneOf(str(fd, 'transport'), TRANSPORTS, 'belt');
 		await db.insert(connection).values({
 			sourceId,
 			targetId,
 			item,
 			rate,
-			transport: oneOf(str(fd, 'transport'), TRANSPORTS, 'belt')
+			transport,
+			lineId: transport === 'train' ? str(fd, 'lineId') || null : null
 		});
+	},
+
+	setLine: async ({ request }) => {
+		const fd = await request.formData();
+		await db
+			.update(connection)
+			.set({ lineId: str(fd, 'lineId') || null })
+			.where(eq(connection.id, str(fd, 'id')));
 	},
 
 	disconnect: async ({ request }) => {

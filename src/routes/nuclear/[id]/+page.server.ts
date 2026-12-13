@@ -59,7 +59,7 @@ export const actions: Actions = {
 			.where(eq(nuclearPlant.wasteTargetId, params.id));
 		await db.delete(nuclearPlant).where(eq(nuclearPlant.id, params.id));
 		await unlinkEntity(params.id);
-		redirect(303, '/nuclear');
+		redirect(303, '/world?kind=nuclear');
 	},
 
 	addReservation: async ({ request, params }) => {

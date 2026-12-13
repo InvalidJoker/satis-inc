@@ -57,6 +57,13 @@
       "when": 1797159724993,
       "tag": "0007_entity_links",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1797160293378,
+      "tag": "0008_connection_line",
+      "breakpoints": true
     }
   ]
 }

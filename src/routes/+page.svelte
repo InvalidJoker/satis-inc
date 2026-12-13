@@ -53,7 +53,7 @@
 		<h1>Overview</h1>
 	</div>
 	<a class="btn ghost" href="/graph">Open graph</a>
-	<a class="btn" href="/factories">Manage factories</a>
+	<a class="btn" href="/world">Manage everything</a>
 </div>
 
 <div class="grid cols-4" style="margin-bottom: 1rem">
@@ -146,7 +146,7 @@
 	<div class="panel">
 		<header>
 			<h2>Nuclear plants</h2>
-			<a href="/nuclear" class="btn ghost small">Open</a>
+			<a href="/world?kind=nuclear" class="btn ghost small">Open</a>
 		</header>
 		{#if nuclear.length === 0}
 			<div class="empty">No nuclear plants planned.</div>

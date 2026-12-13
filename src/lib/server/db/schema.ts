@@ -52,7 +52,9 @@ export const connection = sqliteTable('connection', {
 	targetId: text('target_id').notNull(),
 	item: text('item').notNull(),
 	rate: real('rate').notNull(),
-	transport: text('transport', { enum: TRANSPORTS }).notNull().default('belt')
+	transport: text('transport', { enum: TRANSPORTS }).notNull().default('belt'),
+	/** Train line carrying it, for train transport. */
+	lineId: text('line_id').references(() => trainLine.id, { onDelete: 'set null' })
 });
 
 export const nuclearPlant = sqliteTable('nuclear_plant', {

@@ -1,0 +1,1 @@
+ALTER TABLE `connection` ADD `line_id` text REFERENCES train_line(id);

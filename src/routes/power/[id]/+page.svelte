@@ -59,7 +59,7 @@
 
 <div class="page-head">
 	<div class="grow">
-		<div class="kicker"><a href="/power">Power</a> / {KIND_LABELS[draft.kind]}</div>
+		<div class="kicker"><a href="/world?kind=power">Power</a> / {KIND_LABELS[draft.kind]}</div>
 		<h1>{data.plant.name}</h1>
 	</div>
 	{#if dirty}<span class="warn small">Unsaved changes</span>

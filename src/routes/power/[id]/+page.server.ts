@@ -39,7 +39,7 @@ export const actions: Actions = {
 	delete: async ({ params }) => {
 		await db.delete(powerPlant).where(eq(powerPlant.id, params.id));
 		await unlinkEntity(params.id);
-		redirect(303, '/power');
+		redirect(303, '/world?kind=power');
 	},
 
 	remove: async ({ params }) => {

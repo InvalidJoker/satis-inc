@@ -40,7 +40,7 @@
 <div class="page-head">
 	<div class="grow">
 		<div class="kicker">
-			<a href="/factories">Factories</a> / {f.location || 'Unassigned location'}
+			<a href="/world?kind=factory">Factories</a> / {f.location || 'Unassigned location'}
 		</div>
 		<h1>{f.name}</h1>
 	</div>

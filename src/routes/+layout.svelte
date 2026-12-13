@@ -7,31 +7,33 @@
 	import {
 		ChevronsLeft,
 		ChevronsRight,
-		Factory,
 		LayoutDashboard,
+		List,
 		Map as MapIcon,
 		Network,
-		Radiation,
-		TrainFront,
-		Zap
+		TrainFront
 	} from '@lucide/svelte';
 	import Inspector from '#lib/components/Inspector.svelte';
+	import Search from '#lib/components/Search.svelte';
 	import type { LayoutProps } from './$types';
 
 	let { children, data }: LayoutProps = $props();
 
 	const nav = [
 		{ href: '/', label: 'Overview', icon: LayoutDashboard },
-		{ href: '/factories', label: 'Factories', icon: Factory },
+		{ href: '/world', label: 'World', icon: List },
 		{ href: '/graph', label: 'Logistics graph', icon: Network },
-		{ href: '/power', label: 'Power', icon: Zap },
-		{ href: '/nuclear', label: 'Nuclear', icon: Radiation },
 		{ href: '/map', label: 'World map', icon: MapIcon },
 		{ href: '/trains', label: 'Trains', icon: TrainFront }
 	];
 
-	const active = (href: string) =>
-		href === '/' ? page.url.pathname === '/' : page.url.pathname.startsWith(href);
+	// Editor pages belong to the World list.
+	const active = (href: string) => {
+		const path = page.url.pathname;
+		if (href === '/') return path === '/';
+		if (href === '/world') return /^\/(world|factories|power|nuclear)\b/.test(path);
+		return path.startsWith(href);
+	};
 
 	onMount(connectLive);
 
@@ -78,6 +80,7 @@
 		>
 			{#if collapsed}<ChevronsRight size={18} />{:else}<ChevronsLeft size={18} />{/if}
 		</button>
+		<Search />
 		<nav>
 			{#each nav as n (n.href)}
 				<a href={n.href} class:active={active(n.href)} title={collapsed ? n.label : undefined}>
@@ -157,7 +160,7 @@
 		height: 36px;
 	}
 	.collapsed .brand > span,
-	.collapsed .label-text,
+	.collapsed :global(.label-text),
 	.collapsed .grid-power,
 	.collapsed .hazard {
 		display: none;

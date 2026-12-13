@@ -26,6 +26,7 @@
 	let stations = $derived(e ? data.stations.filter((s) => s.factoryId === e.id) : []);
 
 	const name = (id: string) => byId.get(id)?.name ?? 'Unknown';
+	const lineName = (id: string) => data.lines.find((l) => l.id === id)?.name ?? 'train';
 
 	async function unplace(ent: Entity) {
 		const body = new FormData();
@@ -119,14 +120,24 @@
 						<button class="line link-row" onclick={() => inspect(c.sourceId)}>
 							<span class="muted">from</span> <strong>{name(c.sourceId)}</strong>
 							<span class="spacer"></span>
-							<span class="num">{c.item} {fmtRate(c.item, c.rate)}</span>
+							<span class="num">
+								{c.item}
+								{fmtRate(c.item, c.rate)}{#if c.lineId}<span class="via">
+										via {lineName(c.lineId)}
+									</span>{/if}
+							</span>
 						</button>
 					{/each}
 					{#each outgoing as c (c.id)}
 						<button class="line link-row" onclick={() => inspect(c.targetId)}>
 							<span class="muted">to</span> <strong>{name(c.targetId)}</strong>
 							<span class="spacer"></span>
-							<span class="num">{c.item} {fmtRate(c.item, c.rate)}</span>
+							<span class="num">
+								{c.item}
+								{fmtRate(c.item, c.rate)}{#if c.lineId}<span class="via">
+										via {lineName(c.lineId)}
+									</span>{/if}
+							</span>
 						</button>
 					{/each}
 				</section>
@@ -243,6 +254,12 @@
 	.num {
 		font-family: var(--font-mono);
 		font-size: 0.8rem;
+	}
+	.via {
+		display: block;
+		color: var(--muted);
+		font-size: 0.72rem;
+		text-align: right;
 	}
 	.bad {
 		color: var(--bad);

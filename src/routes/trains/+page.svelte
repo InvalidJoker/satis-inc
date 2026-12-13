@@ -1,12 +1,17 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
-	import { fmt } from '#lib/data/items.ts';
+	import { fmt, fmtRate } from '#lib/data/items.ts';
+	import { inspect } from '#lib/inspector.svelte.ts';
+	import ItemLabel from '#lib/components/ItemLabel.svelte';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
 
 	let stationById = $derived(new Map(data.stations.map((s) => [s.id, s])));
 	let factoryName = $derived(new Map(data.factories.map((f) => [f.id, f.name])));
+	let entityNames = $derived(new Map(data.entities.map((e) => [e.id, e.name])));
+	const entityName = (id: string) => entityNames.get(id) ?? 'Unknown';
+	const carried = (lineId: string) => data.connections.filter((c) => c.lineId === lineId);
 
 	/** Straight-line round trip through all stops, in km. */
 	function roundTrip(stops: { stationId: string }[]) {
@@ -119,6 +124,26 @@
 						{/each}
 					</ol>
 
+					{#if carried(line.id).length}
+						<h3>Carries</h3>
+						<ul class="carries">
+							{#each carried(line.id) as c (c.id)}
+								<li>
+									<button class="ent" onclick={() => inspect(c.sourceId)}>
+										{entityName(c.sourceId)}
+									</button>
+									→
+									<button class="ent" onclick={() => inspect(c.targetId)}>
+										{entityName(c.targetId)}
+									</button>
+									<span class="spacer"></span>
+									<ItemLabel item={c.item} size={16} />
+									<span class="num">{fmtRate(c.item, c.rate)}</span>
+								</li>
+							{/each}
+						</ul>
+					{/if}
+
 					{#if data.stations.length}
 						<form method="POST" action="?/addStop" use:enhance class="form-row">
 							<input type="hidden" name="lineId" value={line.id} />
@@ -207,6 +232,33 @@
 <style>
 	.small {
 		font-size: 0.82rem;
+	}
+	.carries {
+		list-style: none;
+		margin: 0 0 0.6rem;
+		padding: 0;
+	}
+	.carries li {
+		display: flex;
+		align-items: center;
+		gap: 0.4rem;
+		padding: 0.2rem 0;
+		font-size: 0.88rem;
+		border-bottom: 1px solid var(--panel-2);
+	}
+	.carries .ent {
+		background: none;
+		border: 0;
+		padding: 0;
+		color: var(--orange);
+		font: inherit;
+		cursor: pointer;
+	}
+	.carries .ent:hover {
+		text-decoration: underline;
+	}
+	.carries .spacer {
+		flex: 1;
 	}
 	.stops {
 		list-style: none;

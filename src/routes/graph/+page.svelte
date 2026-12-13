@@ -121,7 +121,7 @@
 
 	/* New connection dialog */
 	let pending = $state<{ source: string; target: string } | null>(null);
-	let form = $state({ item: '', rate: '', transport: 'belt' as Transport });
+	let form = $state({ item: '', rate: '', transport: 'belt' as Transport, lineId: '' });
 	let error = $state('');
 
 	function onbeforeconnect(c: Connection): false {
@@ -134,7 +134,8 @@
 		form = {
 			item: first?.item ?? '',
 			rate: first ? String(Math.max(0, first.rate - shipped)) : '',
-			transport: 'belt'
+			transport: 'belt',
+			lineId: ''
 		};
 		pending = { source: c.source, target: c.target };
 		return false;
@@ -148,7 +149,8 @@
 			target: pending.target,
 			item: form.item,
 			rate: form.rate,
-			transport: form.transport
+			transport: form.transport,
+			lineId: form.lineId
 		});
 		if (ok) pending = null;
 	}
@@ -168,8 +170,8 @@
 <div class="flow-wrap">
 	{#if data.entities.length === 0}
 		<div class="empty">
-			Nothing here yet. Add <a href="/factories">factories</a>, <a href="/power">power</a> or
-			<a href="/nuclear">nuclear</a> plants first, then link them here.
+			Nothing here yet. Add factories or plants in the <a href="/world">world list</a> first, then link
+			them here.
 		</div>
 	{:else}
 		<SvelteFlow
@@ -242,6 +244,16 @@
 								<td>
 									{c.item}
 									<div class="muted" style="font-size: 0.8rem">{c.transport}</div>
+									{#if c.transport === 'train'}
+										<select
+											class="line-select"
+											value={c.lineId ?? ''}
+											onchange={(e) => act('setLine', { id: c.id, lineId: e.currentTarget.value })}
+										>
+											<option value="">No train line</option>
+											{#each data.lines as l (l.id)}<option value={l.id}>{l.name}</option>{/each}
+										</select>
+									{/if}
 								</td>
 								<td class="r num">{fmtRate(c.item, c.rate)}</td>
 								<td style="width: 1%">
@@ -309,6 +321,15 @@
 						</select>
 					</label>
 				</div>
+				{#if form.transport === 'train'}
+					<label>
+						Train line
+						<select bind:value={form.lineId}>
+							<option value="">None yet</option>
+							{#each data.lines as l (l.id)}<option value={l.id}>{l.name}</option>{/each}
+						</select>
+					</label>
+				{/if}
 				{#if error}<div class="alert bad">{error}</div>{/if}
 				<div class="row">
 					<button class="btn">Create</button>
@@ -355,6 +376,11 @@
 		top: 12px;
 		width: 320px;
 		z-index: 10;
+	}
+	.line-select {
+		margin-top: 0.3rem;
+		font-size: 0.8rem;
+		padding: 0.15rem 0.3rem;
 	}
 	.legend {
 		display: flex;
