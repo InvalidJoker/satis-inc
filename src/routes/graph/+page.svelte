@@ -155,19 +155,7 @@
 
 <svelte:head><title>Logistics graph · Satis Inc</title></svelte:head>
 
-<div class="page-head">
-	<div class="grow">
-		<div class="kicker">World planner</div>
-		<h1>Logistics graph</h1>
-	</div>
-	<div class="legend">
-		{#each TRANSPORTS as t (t)}
-			<span><i style:background={transportColor[t]}></i>{t}</span>
-		{/each}
-	</div>
-</div>
-
-<div class="flow-wrap panel">
+<div class="flow-wrap">
 	{#if data.factories.length === 0}
 		<div class="empty">
 			No factories yet. <a href="/factories">Register factories</a> first, then link them here.
@@ -210,8 +198,15 @@
 	{/if}
 
 	<div class="hint">
-		Drag from an orange handle on the right to another factory to add a supply line. Click a line to
-		edit it.
+		<strong>Logistics graph</strong>
+		<span class="legend">
+			{#each TRANSPORTS as t (t)}
+				<span><i style:background={transportColor[t]}></i>{t}</span>
+			{/each}
+		</span>
+		<span class="tip">
+			Drag from an orange handle to another factory to add a supply line. Click a line to edit it.
+		</span>
 	</div>
 
 	{#if selectedEdge && edgeConnections.length}
@@ -313,21 +308,33 @@
 
 <style>
 	.flow-wrap {
-		height: calc(100vh - 150px);
-		min-height: 500px;
+		height: 100%;
 		position: relative;
-		clip-path: none;
 	}
 	.hint {
 		position: absolute;
 		left: 12px;
 		top: 10px;
+		z-index: 5;
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.3rem 1rem;
+		max-width: calc(100% - 360px);
 		font-size: 0.8rem;
 		color: var(--muted);
 		background: rgba(22, 23, 26, 0.85);
-		padding: 0.3rem 0.6rem;
+		padding: 0.35rem 0.7rem;
 		border: 1px solid var(--line);
+		border-left: 3px solid var(--orange);
 		pointer-events: none;
+	}
+	.hint strong {
+		font-family: var(--font-head);
+		text-transform: uppercase;
+		letter-spacing: 0.08em;
+		color: var(--text);
+		font-size: 0.95rem;
 	}
 	.side {
 		position: absolute;

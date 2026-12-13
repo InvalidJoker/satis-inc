@@ -4,6 +4,7 @@
 	import { fmt, fmtRate } from '#lib/data/items.ts';
 	import { calculatorName, factoryBalance, itemState } from '#lib/factory-calc.ts';
 	import type { SubmitFunction } from '$app/forms';
+	import ItemLabel from '#lib/components/ItemLabel.svelte';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -134,7 +135,7 @@
 						{#each balance as b (b.item)}
 							{@const s = stateLabel[itemState(b)]}
 							<tr>
-								<td>{b.item}</td>
+								<td><ItemLabel item={b.item} /></td>
 								<td class="r num">{b.needed ? fmt(b.needed) : '-'}</td>
 								<td class="r num">{b.received ? fmt(b.received) : '-'}</td>
 								<td class="r num">{b.produced ? fmt(b.produced) : '-'}</td>
@@ -161,7 +162,7 @@
 							<tbody>
 								{#each group.list as it (it.id)}
 									<tr>
-										<td>{it.item}</td>
+										<td><ItemLabel item={it.item} /></td>
 										<td class="r num">{fmtRate(it.item, it.rate)}</td>
 										<td style="width: 1%">
 											<form method="POST" action="?/removeItem" use:enhance>
@@ -208,7 +209,7 @@
 										{out ? '→' : '←'}
 									</td>
 									<td><a href="/factories/{other?.id}">{other?.name ?? '?'}</a></td>
-									<td>{c.item}</td>
+									<td><ItemLabel item={c.item} /></td>
 									<td class="r num">{fmtRate(c.item, c.rate)}</td>
 									<td class="muted">{c.transport}</td>
 									<td style="width: 1%">

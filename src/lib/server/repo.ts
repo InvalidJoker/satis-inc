@@ -1,4 +1,4 @@
-import { asc } from 'drizzle-orm';
+import { asc, eq } from 'drizzle-orm';
 import { db } from './db';
 import * as t from './db/schema';
 
@@ -52,4 +52,51 @@ export function num(fd: FormData, key: string, fallback = 0): number {
 
 export function oneOf<T extends string>(value: string, options: readonly T[], fallback: T): T {
 	return (options as readonly string[]).includes(value) ? (value as T) : fallback;
+}
+
+/* App settings (key/value JSON) */
+
+export function getSetting<T>(key: string, fallback: T): T {
+	const row = db.select().from(t.appSetting).where(eq(t.appSetting.key, key)).get();
+	if (!row) return fallback;
+	try {
+		return { ...fallback, ...JSON.parse(row.value) } as T;
+	} catch {
+		return fallback;
+	}
+}
+
+export function setSetting(key: string, value: unknown) {
+	const json = JSON.stringify(value);
+	db.insert(t.appSetting)
+		.values({ key, value: json })
+		.onConflictDoUpdate({ target: t.appSetting.key, set: { value: json } })
+		.run();
+}
+
+/* Map and trains */
+
+export async function loadMapData() {
+	const [claims, stations, lines, stops] = await Promise.all([
+		db.select().from(t.nodeClaim),
+		db.select().from(t.trainStation).orderBy(asc(t.trainStation.name)),
+		db.select().from(t.trainLine).orderBy(asc(t.trainLine.name)),
+		db.select().from(t.trainStop).orderBy(asc(t.trainStop.position))
+	]);
+	return {
+		claims: claims.map((c) => ({ ...c, createdAt: c.createdAt.getTime() })),
+		stations: stations.map((s) => ({ ...s, createdAt: s.createdAt.getTime() })),
+		lines: lines.map((l) => ({
+			...l,
+			createdAt: l.createdAt.getTime(),
+			stops: stops.filter((s) => s.lineId === l.id)
+		}))
+	};
+}
+
+/* Fuel, coal and biomass power */
+
+export async function loadPowerPlants() {
+	const rows = await db.select().from(t.powerPlant).orderBy(asc(t.powerPlant.name));
+	return rows.map((p) => ({ ...p, createdAt: p.createdAt.getTime() }));
 }

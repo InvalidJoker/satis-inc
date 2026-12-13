@@ -3,6 +3,7 @@
 	import { FACTORY_STATUSES } from '#lib/domain.ts';
 	import { fmt, fmtRate } from '#lib/data/items.ts';
 	import { factoryBalance, factoryState } from '#lib/factory-calc.ts';
+	import ItemLabel from '#lib/components/ItemLabel.svelte';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -62,7 +63,10 @@
 							<td><span class="badge {f.status}">{f.status}</span></td>
 							<td>
 								{#each f.outputs as o (o.id)}
-									<div>{o.item} <span class="muted num">{fmtRate(o.item, o.rate)}</span></div>
+									<div>
+										<ItemLabel item={o.item} size={18} />
+										<span class="muted num">{fmtRate(o.item, o.rate)}</span>
+									</div>
 								{:else}
 									<span class="muted">-</span>
 								{/each}

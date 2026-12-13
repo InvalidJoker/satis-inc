@@ -3,6 +3,7 @@
 	import { FUELS, type Fuel } from '#lib/domain.ts';
 	import { fmt } from '#lib/data/items.ts';
 	import { FUEL_SPECS } from '#lib/data/nuclear.ts';
+	import { itemName } from '#lib/data/game/index.ts';
 	import { computePlants } from '#lib/nuclear-calc.ts';
 	import type { PageProps } from './$types';
 
@@ -66,7 +67,7 @@
 	</div>
 	{#each waste as w (w.item)}
 		<div class="stat" style="border-left-color: var(--warn)">
-			<div class="label">{w.item}</div>
+			<div class="label">{itemName(w.item)}</div>
 			<div class="value">{fmt(w.stored)}/min</div>
 			<div class="sub">
 				to storage · {fmt(w.recycled)} recycled · {fmt(w.reserved)} reserved of {fmt(w.produced)}
@@ -103,7 +104,7 @@
 								</div>
 								<div class="muted" style="font-size: 0.78rem">
 									Feed {fmt(r.feed.supplied)} / {fmt(r.feed.demand)}
-									{r.feed.item}/min
+									{itemName(r.feed.item)}/min
 								</div>
 							{/if}
 							{#if r.waste}

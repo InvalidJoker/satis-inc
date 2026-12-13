@@ -30,9 +30,14 @@ Satisfactory world manager: factory planner, logistics graph and nuclear power p
 ## Game data
 
 - Nuclear recipes and constants are in `src/lib/data/nuclear.ts` (Satisfactory 1.0, checked against satisfactory.wiki.gg). Verify against the wiki before changing values.
-- Calculations are pure functions: `src/lib/nuclear-calc.ts` (fuel chains, waste routing, storage) and `src/lib/factory-calc.ts` (item balances).
+- Calculations are pure functions: `src/lib/nuclear-calc.ts` (fuel chains, waste routing, emergency, radiation), `src/lib/power-calc.ts` (fuel, coal, biomass), `src/lib/factory-calc.ts` (item balances).
+- `src/lib/production/solver.ts` resolves a full chain from raw resources for any target; `src/lib/production/plan.ts` adds extraction and belt/pipe sizing. Recipe and Somersloop choices are stored as JSON `settings` on the plant.
+- Recipes, items and generators: `src/lib/data/game/recipes.json`, trimmed from greeny/SatisfactoryTools by `scripts/trim-game-data.py` (MIT). Resource nodes: `src/lib/data/game/nodes.json` from rockfactory/satisfactory-logistics (MIT). Do not use SCIM (satisfactory-calculator.com) data or map tiles: reuse is not allowed.
+- Generators and fuel energy values: `src/lib/data/power.ts`. Extractors: `src/lib/data/extraction.ts`.
+- Item icons load at runtime from `https://satisfactory.wiki.gg/images/thumb/<Name>.png/64px-<Name>.png` (`ItemIcon.svelte`), with a colored-dot fallback. Do not bundle them.
+- Map coordinates are Unreal world units (cm); `src/lib/map.ts` converts to Leaflet `CRS.Simple`. The background is the wiki's `World_map_v1.2.webp` loaded at runtime (`WIKI_MAP_URL`, default bounds fit it); a user upload in `uploads/` (gitignored) replaces it.
 
 ## Planned
 
 - Issue tracking for factory build work
-- Emergency planning for nuclear plants
+- Server link: live data (trains, extractors, power) from a running game via the Ficsit Remote Monitoring mod. The official dedicated server API only exposes session state, not world data.

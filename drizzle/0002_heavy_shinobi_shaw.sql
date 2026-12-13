@@ -1,0 +1,1 @@
+ALTER TABLE `nuclear_plant` DROP COLUMN `fuel_recipe`;

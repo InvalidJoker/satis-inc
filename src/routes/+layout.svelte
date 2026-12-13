@@ -12,13 +12,29 @@
 		{ href: '/', label: 'Overview', icon: '◆' },
 		{ href: '/factories', label: 'Factories', icon: '▣' },
 		{ href: '/graph', label: 'Logistics graph', icon: '⬡' },
-		{ href: '/nuclear', label: 'Nuclear', icon: '☢' }
+		{ href: '/power', label: 'Power', icon: 'ϟ' },
+		{ href: '/nuclear', label: 'Nuclear', icon: '☢' },
+		{ href: '/map', label: 'World map', icon: '⌖' },
+		{ href: '/trains', label: 'Trains', icon: '⛟' }
 	];
 
 	const active = (href: string) =>
 		href === '/' ? page.url.pathname === '/' : page.url.pathname.startsWith(href);
 
 	onMount(connectLive);
+
+	// Map-like pages use the whole content area without page padding.
+	let full = $derived(['/map', '/graph'].some((p) => page.url.pathname.startsWith(p)));
+
+	// Collapsed sidebar shows icons only; remembered per browser.
+	let collapsed = $state(false);
+	onMount(() => {
+		collapsed = localStorage.getItem('satis-inc.sidebar') === 'collapsed';
+	});
+	function toggleSidebar() {
+		collapsed = !collapsed;
+		localStorage.setItem('satis-inc.sidebar', collapsed ? 'collapsed' : 'open');
+	}
 
 	let net = $derived(data.power.generated - data.power.consumed);
 	let load = $derived(data.power.generated > 0 ? data.power.consumed / data.power.generated : 0);
@@ -33,7 +49,7 @@
 	{#each ITEMS as item (item)}<option value={item}></option>{/each}
 </datalist>
 
-<div class="shell">
+<div class="shell" class:collapsed>
 	<aside>
 		<a class="brand" href="/">
 			<img class="logo" src="/favicon.svg" alt="" width="44" height="44" />
@@ -42,15 +58,23 @@
 				<small>World management terminal</small>
 			</span>
 		</a>
+		<button
+			class="collapse"
+			onclick={toggleSidebar}
+			title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+			aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+		>
+			{collapsed ? '»' : '«'}
+		</button>
 		<nav>
 			{#each nav as n (n.href)}
-				<a href={n.href} class:active={active(n.href)}>
+				<a href={n.href} class:active={active(n.href)} title={collapsed ? n.label : undefined}>
 					<span class="ico">{n.icon}</span>
-					{n.label}
+					<span class="label-text">{n.label}</span>
 				</a>
 			{/each}
 		</nav>
-		<div class="grid-power">
+		<div class="grid-power" title="Power grid: {fmt(net, 0)} MW headroom">
 			<div class="label">Power grid</div>
 			<div class="row between">
 				<span class="muted">Produced</span><span class="num">
@@ -70,7 +94,7 @@
 		</div>
 		<div class="live" class:on={live.connected} title="Live sync between browsers">
 			<span class="pulse"></span>
-			{#if live.connected}
+			{#if collapsed}{''}{:else if live.connected}
 				Live · {live.clients} {live.clients === 1 ? 'terminal' : 'terminals'} online
 			{:else}
 				Offline · reconnecting
@@ -78,7 +102,7 @@
 		</div>
 		<div class="hazard"></div>
 	</aside>
-	<main>
+	<main class:full>
 		{@render children()}
 	</main>
 </div>
@@ -88,6 +112,50 @@
 		display: grid;
 		grid-template-columns: 250px 1fr;
 		min-height: 100vh;
+	}
+	.shell.collapsed {
+		grid-template-columns: 56px 1fr;
+	}
+	.collapse {
+		background: none;
+		border: none;
+		border-bottom: 1px solid var(--line);
+		color: var(--muted);
+		cursor: pointer;
+		padding: 0.3rem;
+		font-size: 1rem;
+		text-align: right;
+		padding-right: 1rem;
+	}
+	.collapse:hover {
+		color: var(--orange);
+	}
+	.collapsed .collapse {
+		text-align: center;
+		padding-right: 0.3rem;
+	}
+	.collapsed .brand {
+		padding: 0.8rem 0.4rem;
+		justify-content: center;
+	}
+	.collapsed .brand .logo {
+		width: 36px;
+		height: 36px;
+	}
+	.collapsed .brand > span,
+	.collapsed .label-text,
+	.collapsed .grid-power,
+	.collapsed .hazard {
+		display: none;
+	}
+	.collapsed nav a {
+		justify-content: center;
+		padding: 0.7rem 0;
+		font-size: 1.1rem;
+	}
+	.collapsed .live {
+		justify-content: center;
+		margin: 0 0 0.8rem;
 	}
 	aside {
 		background: linear-gradient(180deg, #202226, #191a1d);
@@ -209,5 +277,10 @@
 	main {
 		padding: 1.5rem 2rem 3rem;
 		min-width: 0;
+	}
+	main.full {
+		padding: 0;
+		height: 100vh;
+		overflow: hidden;
 	}
 </style>

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { fmt, fmtRate } from '#lib/data/items.ts';
 	import { FUEL_SPECS } from '#lib/data/nuclear.ts';
+	import { itemName } from '#lib/data/game/index.ts';
 	import { factoryBalance, itemState } from '#lib/factory-calc.ts';
 	import { computePlants } from '#lib/nuclear-calc.ts';
 	import type { PageProps } from './$types';
@@ -100,7 +101,9 @@
 			{#each nuclear.filter((r) => r.feed && r.feed.supplied + 1e-6 < r.feed.demand) as r (r.plant.id)}
 				<div class="alert bad">
 					<a href="/nuclear/{r.plant.id}"><strong>{r.plant.name}</strong></a> lacks
-					<span class="num">{fmt(r.feed!.demand - r.feed!.supplied)}/min</span> of {r.feed!.item}
+					<span class="num">{fmt(r.feed!.demand - r.feed!.supplied)}/min</span> of {itemName(
+						r.feed!.item
+					)}
 				</div>
 			{/each}
 			{#if deficits.length === 0 && overbooked.length === 0}

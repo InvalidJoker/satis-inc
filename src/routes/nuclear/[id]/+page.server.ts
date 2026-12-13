@@ -4,7 +4,8 @@ import { db } from '#lib/server/db/index.ts';
 import { nuclearPlant, wasteReservation } from '#lib/server/db/schema.ts';
 import { loadPlants, num, oneOf, str } from '#lib/server/repo.ts';
 import { FUELS } from '#lib/domain.ts';
-import { FUEL_SPECS, MAX_CLOCK, ROD_RECIPES } from '#lib/data/nuclear.ts';
+import { FUEL_SPECS, MAX_CLOCK } from '#lib/data/nuclear.ts';
+import { sanitizeSettings } from '#lib/server/plant-settings.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ params }) => {
@@ -20,8 +21,6 @@ export const actions: Actions = {
 		const name = str(fd, 'name');
 		if (!name) return fail(400, { error: 'Name is required' });
 		const fuel = oneOf(str(fd, 'fuel'), FUELS, 'uranium');
-		const recipe = str(fd, 'fuelRecipe');
-		const fuelRecipe = ROD_RECIPES[fuel].some((r) => r.id === recipe) ? recipe : 'standard';
 
 		// Waste may only go to a plant of the next fuel tier.
 		let wasteTargetId: string | null = str(fd, 'wasteTargetId') || null;
@@ -39,8 +38,8 @@ export const actions: Actions = {
 			.set({
 				name,
 				fuel,
-				fuelRecipe,
 				wasteTargetId,
+				settings: sanitizeSettings(str(fd, 'settings')),
 				reactors: Math.max(0, Math.round(num(fd, 'reactors', 1))),
 				clock: Math.min(MAX_CLOCK, Math.max(1, num(fd, 'clock', 100))),
 				containers: Math.max(0, Math.round(num(fd, 'containers'))),

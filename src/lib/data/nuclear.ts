@@ -1,6 +1,6 @@
 /**
- * Satisfactory 1.0 nuclear data, verified against satisfactory.wiki.gg.
- * All rates are per minute at 100% clock. Nuclear plants scale linearly with clock.
+ * Satisfactory 1.0 nuclear and support data, verified against satisfactory.wiki.gg.
+ * Rates are per minute at 100% clock. Nuclear plants scale linearly with clock.
  */
 import type { Fuel } from '#lib/domain.ts';
 
@@ -10,194 +10,154 @@ export const WATER_EXTRACTOR = { rate: 120, mw: 20 };
 export const MAX_CLOCK = 250;
 /** 48 slots x 500 stack size for both waste types. */
 export const DEFAULT_CONTAINER_CAPACITY = 24000;
+export const INDUSTRIAL_CONTAINER_SLOTS = 48;
 
 export interface FuelSpec {
-	rod: string;
-	rodsPerMin: number;
-	waste: string | null;
-	wastePerMin: number;
-	/** The fuel tier that can burn this fuel's waste. */
-	nextTier: Fuel | null;
 	label: string;
+	rod: string; // item class
+	rodName: string;
+	rodsPerMin: number;
+	waste: string | null; // item class
+	wasteName: string | null;
+	wastePerMin: number;
+	nextTier: Fuel | null;
 }
 
 export const FUEL_SPECS: Record<Fuel, FuelSpec> = {
 	uranium: {
 		label: 'Uranium',
-		rod: 'Uranium Fuel Rod',
+		rod: 'Desc_NuclearFuelRod_C',
+		rodName: 'Uranium Fuel Rod',
 		rodsPerMin: 0.2,
-		waste: 'Uranium Waste',
+		waste: 'Desc_NuclearWaste_C',
+		wasteName: 'Uranium Waste',
 		wastePerMin: 10,
 		nextTier: 'plutonium'
 	},
 	plutonium: {
 		label: 'Plutonium',
-		rod: 'Plutonium Fuel Rod',
+		rod: 'Desc_PlutoniumFuelRod_C',
+		rodName: 'Plutonium Fuel Rod',
 		rodsPerMin: 0.1,
-		waste: 'Plutonium Waste',
+		waste: 'Desc_PlutoniumWaste_C',
+		wasteName: 'Plutonium Waste',
 		wastePerMin: 1,
 		nextTier: 'ficsonium'
 	},
 	ficsonium: {
 		label: 'Ficsonium',
-		rod: 'Ficsonium Fuel Rod',
+		rod: 'Desc_FicsoniumFuelRod_C',
+		rodName: 'Ficsonium Fuel Rod',
 		rodsPerMin: 1,
 		waste: null,
+		wasteName: null,
 		wastePerMin: 0,
 		nextTier: null
 	}
 };
 
-export interface Machine {
-	name: string;
-	mw: number;
+/** Previous tier whose waste this fuel consumes. */
+export function prevTier(fuel: Fuel): Fuel | null {
+	return (Object.keys(FUEL_SPECS) as Fuel[]).find((f) => FUEL_SPECS[f].nextTier === fuel) ?? null;
 }
 
-export interface Recipe {
-	id: string;
-	name: string;
-	machine: string;
-	/** Average power for variable-power machines. */
+/* Emergency and backup power */
+
+export const POWER_STORAGE = { mwh: 100, chargeMw: 100 };
+export const FLUID_BUFFER = { normal: 400, industrial: 2400 };
+
+export interface BackupSpec {
+	label: string;
 	mw: number;
-	seconds: number;
-	inputs: Record<string, number>;
-	outputs: Record<string, number>;
+	/** What it burns, per minute per generator. */
+	fuel: { item: string; rate: number }[];
 }
 
-const r = (x: Omit<Recipe, 'id'> & { id?: string }): Recipe => ({ id: x.id ?? x.name, ...x });
+export const BACKUP_GENERATORS = {
+	coal: {
+		label: 'Coal Generator (coal)',
+		mw: 75,
+		fuel: [
+			{ item: 'Coal', rate: 15 },
+			{ item: 'Water', rate: 45 }
+		]
+	},
+	fuel: { label: 'Fuel Generator (fuel)', mw: 250, fuel: [{ item: 'Fuel', rate: 20 }] },
+	turbofuel: {
+		label: 'Fuel Generator (turbofuel)',
+		mw: 250,
+		fuel: [{ item: 'Turbofuel', rate: 7.5 }]
+	},
+	rocket: {
+		label: 'Fuel Generator (rocket fuel)',
+		mw: 250,
+		fuel: [{ item: 'Rocket Fuel', rate: 4.1667 }]
+	},
+	ionized: {
+		label: 'Fuel Generator (ionized fuel)',
+		mw: 250,
+		fuel: [{ item: 'Ionized Fuel', rate: 3 }]
+	},
+	biomass: { label: 'Biomass Burner', mw: 30, fuel: [] },
+	geoImpure: { label: 'Geothermal (impure, avg)', mw: 100, fuel: [] },
+	geoNormal: { label: 'Geothermal (normal, avg)', mw: 200, fuel: [] },
+	geoPure: { label: 'Geothermal (pure, avg)', mw: 400, fuel: [] }
+} satisfies Record<string, BackupSpec>;
 
-export const RECIPES: Recipe[] = [
-	r({
-		id: 'uranium-fuel-rod',
-		name: 'Uranium Fuel Rod',
-		machine: 'Manufacturer',
-		mw: 55,
-		seconds: 150,
-		inputs: {
-			'Encased Uranium Cell': 50,
-			'Encased Industrial Beam': 3,
-			'Electromagnetic Control Rod': 5
-		},
-		outputs: { 'Uranium Fuel Rod': 1 }
-	}),
-	r({
-		id: 'uranium-fuel-unit',
-		name: 'Alt: Uranium Fuel Unit',
-		machine: 'Manufacturer',
-		mw: 55,
-		seconds: 300,
-		inputs: {
-			'Encased Uranium Cell': 100,
-			'Electromagnetic Control Rod': 10,
-			'Crystal Oscillator': 3,
-			Rotor: 10
-		},
-		outputs: { 'Uranium Fuel Rod': 3 }
-	}),
-	r({
-		id: 'encased-uranium-cell',
-		name: 'Encased Uranium Cell',
-		machine: 'Blender',
-		mw: 75,
-		seconds: 12,
-		inputs: { Uranium: 10, Concrete: 3, 'Sulfuric Acid': 8 },
-		outputs: { 'Encased Uranium Cell': 5, 'Sulfuric Acid': 2 }
-	}),
-	r({
-		id: 'non-fissile-uranium',
-		name: 'Non-Fissile Uranium',
-		machine: 'Blender',
-		mw: 75,
-		seconds: 24,
-		inputs: { 'Uranium Waste': 15, Silica: 10, 'Nitric Acid': 6, 'Sulfuric Acid': 6 },
-		outputs: { 'Non-Fissile Uranium': 20, Water: 6 }
-	}),
-	r({
-		id: 'plutonium-pellet',
-		name: 'Plutonium Pellet',
-		machine: 'Particle Accelerator',
-		mw: 500,
-		seconds: 60,
-		inputs: { 'Non-Fissile Uranium': 100, 'Uranium Waste': 25 },
-		outputs: { 'Plutonium Pellet': 30 }
-	}),
-	r({
-		id: 'encased-plutonium-cell',
-		name: 'Encased Plutonium Cell',
-		machine: 'Assembler',
-		mw: 15,
-		seconds: 12,
-		inputs: { 'Plutonium Pellet': 2, Concrete: 4 },
-		outputs: { 'Encased Plutonium Cell': 1 }
-	}),
-	r({
-		id: 'plutonium-fuel-rod',
-		name: 'Plutonium Fuel Rod',
-		machine: 'Manufacturer',
-		mw: 55,
-		seconds: 240,
-		inputs: {
-			'Encased Plutonium Cell': 30,
-			'Steel Beam': 18,
-			'Electromagnetic Control Rod': 6,
-			'Heat Sink': 10
-		},
-		outputs: { 'Plutonium Fuel Rod': 1 }
-	}),
-	r({
-		id: 'ficsonium',
-		name: 'Ficsonium',
-		machine: 'Particle Accelerator',
-		mw: 1000,
-		seconds: 6,
-		inputs: { 'Plutonium Waste': 1, 'Singularity Cell': 1, 'Dark Matter Residue': 20 },
-		outputs: { Ficsonium: 1 }
-	}),
-	r({
-		id: 'ficsonium-fuel-rod',
-		name: 'Ficsonium Fuel Rod',
-		machine: 'Quantum Encoder',
-		mw: 1000,
-		seconds: 24,
-		inputs: {
-			Ficsonium: 2,
-			'Electromagnetic Control Rod': 2,
-			'Ficsite Trigon': 40,
-			'Excited Photonic Matter': 20
-		},
-		outputs: { 'Ficsonium Fuel Rod': 1, 'Dark Matter Residue': 20 }
-	})
+export type BackupType = keyof typeof BACKUP_GENERATORS;
+
+/* Logistics */
+
+export const BELTS = [
+	{ name: 'Mk.1', rate: 60 },
+	{ name: 'Mk.2', rate: 120 },
+	{ name: 'Mk.3', rate: 270 },
+	{ name: 'Mk.4', rate: 480 },
+	{ name: 'Mk.5', rate: 780 },
+	{ name: 'Mk.6', rate: 1200 }
+];
+export const PIPES = [
+	{ name: 'Mk.1', rate: 300 },
+	{ name: 'Mk.2', rate: 600 }
 ];
 
-export const RECIPE_BY_ID = Object.fromEntries(RECIPES.map((x) => [x.id, x]));
+/** Smallest belt or pipe tier that carries the rate; above the top tier, parallel lines of it. */
+export function transportFor(
+	rate: number,
+	liquid: boolean
+): { kind: 'belt' | 'pipe'; tier: string; lines: number } {
+	const tiers = liquid ? PIPES : BELTS;
+	const kind = liquid ? 'pipe' : 'belt';
+	const fit = tiers.find((t) => t.rate >= rate - 1e-6);
+	if (fit) return { kind, tier: fit.name, lines: 1 };
+	const top = tiers[tiers.length - 1];
+	return { kind, tier: top.name, lines: Math.ceil(rate / top.rate - 1e-6) };
+}
 
-/** Fuel rod recipe options per fuel type. */
-export const ROD_RECIPES: Record<Fuel, { id: string; label: string }[]> = {
-	uranium: [
-		{ id: 'standard', label: 'Uranium Fuel Rod' },
-		{ id: 'uranium-fuel-unit', label: 'Alt: Uranium Fuel Unit' }
-	],
-	plutonium: [{ id: 'standard', label: 'Plutonium Fuel Rod' }],
-	ficsonium: [{ id: 'standard', label: 'Ficsonium Fuel Rod' }]
-};
+/* Radiation (satisfactory.wiki.gg/wiki/Radiation) */
 
-/** Which recipe produces an item inside the nuclear chain; everything else is an external input. */
-export function chainRecipes(fuel: Fuel, rodRecipe: string): Record<string, Recipe> {
-	const map: Record<string, Recipe> = {};
-	if (fuel === 'uranium') {
-		map['Uranium Fuel Rod'] =
-			RECIPE_BY_ID[rodRecipe === 'uranium-fuel-unit' ? 'uranium-fuel-unit' : 'uranium-fuel-rod'];
-		map['Encased Uranium Cell'] = RECIPE_BY_ID['encased-uranium-cell'];
+/** Intensity below this deals no damage. */
+export const RAD_SAFE = 0.2;
+/** Damage is capped at this intensity. */
+export const RAD_CAP = 45;
+/** An iodine filter lasts this many seconds at capped intensity. */
+export const FILTER_SECONDS_AT_CAP = 12;
+
+/** Intensity at distance x metres from a point source of the given activity (count x decay). */
+export function radiationAt(activity: number, metres: number): number {
+	const x = Math.max(0.5, metres);
+	return (activity * Math.exp(-x / 80)) / (4 * Math.PI * x * x);
+}
+
+/** Distance in metres where intensity drops to the threshold. */
+export function radiationDistance(activity: number, threshold: number): number {
+	if (activity <= 0 || radiationAt(activity, 0.5) <= threshold) return 0;
+	let lo = 0.5;
+	let hi = 5000;
+	for (let i = 0; i < 60; i++) {
+		const mid = (lo + hi) / 2;
+		if (radiationAt(activity, mid) > threshold) lo = mid;
+		else hi = mid;
 	}
-	if (fuel === 'plutonium') {
-		map['Plutonium Fuel Rod'] = RECIPE_BY_ID['plutonium-fuel-rod'];
-		map['Encased Plutonium Cell'] = RECIPE_BY_ID['encased-plutonium-cell'];
-		map['Plutonium Pellet'] = RECIPE_BY_ID['plutonium-pellet'];
-		map['Non-Fissile Uranium'] = RECIPE_BY_ID['non-fissile-uranium'];
-	}
-	if (fuel === 'ficsonium') {
-		map['Ficsonium Fuel Rod'] = RECIPE_BY_ID['ficsonium-fuel-rod'];
-		map['Ficsonium'] = RECIPE_BY_ID['ficsonium'];
-	}
-	return map;
+	return hi;
 }

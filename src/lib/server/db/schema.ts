@@ -1,5 +1,5 @@
 import { integer, real, sqliteTable, text } from 'drizzle-orm/sqlite-core';
-import { FACTORY_STATUSES, FUELS, TRANSPORTS } from '../../domain';
+import { FACTORY_STATUSES, FUELS, POWER_KINDS, TRANSPORTS } from '../../domain';
 
 const id = () =>
 	text('id')
@@ -20,6 +20,9 @@ export const factory = sqliteTable('factory', {
 	powerMw: real('power_mw').notNull().default(0),
 	posX: real('pos_x').notNull().default(0),
 	posY: real('pos_y').notNull().default(0),
+	/** World position on the map (Unreal units); null when not placed. */
+	mapX: real('map_x'),
+	mapY: real('map_y'),
 	createdAt: createdAt()
 });
 
@@ -61,13 +64,14 @@ export const nuclearPlant = sqliteTable('nuclear_plant', {
 	fuel: text('fuel', { enum: FUELS }).notNull().default('uranium'),
 	reactors: integer('reactors').notNull().default(1),
 	clock: real('clock').notNull().default(100),
-	fuelRecipe: text('fuel_recipe').notNull().default('standard'),
 	/** Plant of the next fuel tier that receives this plant's leftover waste. */
 	wasteTargetId: text('waste_target_id'),
 	containers: integer('containers').notNull().default(0),
 	containerCapacity: integer('container_capacity').notNull().default(24000),
 	location: text('location').notNull().default(''),
 	notes: text('notes').notNull().default(''),
+	/** JSON PlantSettings: recipes, somersloops, emergency and buffers. */
+	settings: text('settings').notNull().default('{}'),
 	createdAt: createdAt()
 });
 
@@ -80,9 +84,80 @@ export const wasteReservation = sqliteTable('waste_reservation', {
 	rate: real('rate').notNull()
 });
 
+/** Fuel, coal and biomass power plants. */
+export const powerPlant = sqliteTable('power_plant', {
+	id: id(),
+	name: text('name').notNull(),
+	kind: text('kind', { enum: POWER_KINDS }).notNull(),
+	/** Fuel item class, e.g. Desc_LiquidTurboFuel_C */
+	fuel: text('fuel').notNull(),
+	generators: integer('generators').notNull().default(1),
+	clock: real('clock').notNull().default(100),
+	location: text('location').notNull().default(''),
+	notes: text('notes').notNull().default(''),
+	/** JSON ChainSettings for fuel plants: recipes, somersloops, miners. */
+	settings: text('settings').notNull().default('{}'),
+	createdAt: createdAt()
+});
+
+/** A planned or built extractor on a resource node from the static node dataset. */
+export const nodeClaim = sqliteTable('node_claim', {
+	id: id(),
+	nodeId: text('node_id').notNull(),
+	factoryId: text('factory_id').references(() => factory.id, { onDelete: 'set null' }),
+	extractor: text('extractor').notNull(),
+	clock: real('clock').notNull().default(100),
+	status: text('status', { enum: FACTORY_STATUSES }).notNull().default('planned'),
+	note: text('note').notNull().default(''),
+	createdAt: createdAt()
+});
+
+export const trainStation = sqliteTable('train_station', {
+	id: id(),
+	name: text('name').notNull(),
+	x: real('x').notNull(),
+	y: real('y').notNull(),
+	factoryId: text('factory_id').references(() => factory.id, { onDelete: 'set null' }),
+	notes: text('notes').notNull().default(''),
+	createdAt: createdAt()
+});
+
+export const trainLine = sqliteTable('train_line', {
+	id: id(),
+	name: text('name').notNull(),
+	color: text('color').notNull().default('#f99d3b'),
+	trains: integer('trains').notNull().default(1),
+	notes: text('notes').notNull().default(''),
+	createdAt: createdAt()
+});
+
+export const trainStop = sqliteTable('train_stop', {
+	id: id(),
+	lineId: text('line_id')
+		.notNull()
+		.references(() => trainLine.id, { onDelete: 'cascade' }),
+	stationId: text('station_id')
+		.notNull()
+		.references(() => trainStation.id, { onDelete: 'cascade' }),
+	position: integer('position').notNull().default(0),
+	/** Free text cargo, e.g. "Load: Steel Beam 60/min" */
+	cargo: text('cargo').notNull().default('')
+});
+
+/** Key/value app settings (map calibration). */
+export const appSetting = sqliteTable('app_setting', {
+	key: text('key').primaryKey(),
+	value: text('value').notNull()
+});
+
 export type Factory = typeof factory.$inferSelect;
 export type FactoryLink = typeof factoryLink.$inferSelect;
 export type FactoryItem = typeof factoryItem.$inferSelect;
 export type Connection = typeof connection.$inferSelect;
 export type NuclearPlant = typeof nuclearPlant.$inferSelect;
 export type WasteReservation = typeof wasteReservation.$inferSelect;
+export type PowerPlant = typeof powerPlant.$inferSelect;
+export type NodeClaim = typeof nodeClaim.$inferSelect;
+export type TrainStation = typeof trainStation.$inferSelect;
+export type TrainLine = typeof trainLine.$inferSelect;
+export type TrainStop = typeof trainStop.$inferSelect;
