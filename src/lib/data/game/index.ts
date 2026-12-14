@@ -1,8 +1,8 @@
 /**
  * Satisfactory 1.0 game data.
- * - recipes.json: trimmed from greeny/SatisfactoryTools data1.0.json (MIT, see LICENSE-recipes.txt)
- * - nodes.json: from rockfactory/satisfactory-logistics WorldResourceNodes.json (MIT, see LICENSE-nodes.txt)
- * Regenerate with scripts/trim-game-data.py.
+ * - recipes.json: trimmed from greeny/SatisfactoryTools data1.0.json (MIT)
+ * - nodes.json: from rockfactory/satisfactory-logistics WorldResourceNodes.json (MIT)
+ * Not committed: generate with `pnpm data` (scripts/game-data.py).
  */
 import data from './recipes.json';
 import nodeData from './nodes.json';
