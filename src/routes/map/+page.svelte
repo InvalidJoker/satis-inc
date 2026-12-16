@@ -19,7 +19,9 @@
 	import {
 		PLATFORM_WIDTH_M,
 		buildGraph,
+		joinEnds,
 		lineLegs,
+		trackWidthCm,
 		pathLength,
 		polygonArea,
 		project,
@@ -40,6 +42,7 @@
 		MapPin,
 		MousePointer2,
 		Pentagon,
+		Redo2,
 		Spline,
 		TrainFront,
 		Undo2,
@@ -277,23 +280,30 @@
 
 	/* Drawing tracks and outlines */
 
-	/** Snap to stations and track points, then onto tracks; outlines snap to their first point. */
-	function snap(p: Pt): Pt {
-		const tol = cmOf(12);
-		const near = (q: Pt) => Math.hypot(p[0] - q[0], p[1] - q[1]) <= tol;
-		if (mode === 'drawOutline') return draft.length > 2 && near(draft[0]) ? draft[0] : p;
+	/**
+	 * Snap to the nearest station or track point, else onto the nearest track; outlines snap to
+	 * their first point. Reach covers half the drawn track width, so tracks that touch on screen join.
+	 * `own` is a track being edited: it never snaps to itself.
+	 */
+	function snap(p: Pt, own?: string): Pt {
+		const reach = cmOf(12);
+		const d = (q: Pt) => Math.hypot(p[0] - q[0], p[1] - q[1]);
+		if (mode === 'drawOutline') return draft.length > 2 && d(draft[0]) <= reach ? draft[0] : p;
+		const tol = reach + (data.settings.trackWidth * PLATFORM_WIDTH_M * 100) / 2;
+		const others = data.tracks.filter((t) => t.id !== own);
 		const pts: Pt[] = [
 			...data.stations.map((s) => [s.x, s.y] as Pt),
-			...data.tracks.flatMap((t) => t.points)
+			...others.flatMap((t) => t.points)
 		];
-		const hit = pts.find(near);
-		if (hit) return hit;
-		for (const t of data.tracks)
+		let best: { pt: Pt; d: number } | null = null;
+		for (const q of pts) if (d(q) <= tol && (!best || d(q) < best.d)) best = { pt: q, d: d(q) };
+		if (best) return best.pt;
+		for (const t of others)
 			for (let i = 1; i < t.points.length; i++) {
 				const pr = project(p, t.points[i - 1], t.points[i]);
-				if (pr.d <= tol) return [Math.round(pr.pt[0]), Math.round(pr.pt[1])];
+				if (pr.d <= tol && (!best || pr.d < best.d)) best = pr;
 			}
-		return p;
+		return best ? [Math.round(best.pt[0]), Math.round(best.pt[1])] : p;
 	}
 
 	function addPoint(raw: Pt) {
@@ -387,7 +397,7 @@
 		return true;
 	}
 
-	async function post(action: string, values: Record<string, string | number>) {
+	async function send(action: string, values: Record<string, string | number>) {
 		const body = new FormData();
 		for (const [k, v] of Object.entries(values)) body.set(k, String(v));
 		const res = await fetch(`?/${action}`, {
@@ -398,6 +408,66 @@
 		const result = deserialize(await res.text());
 		if (result.type === 'failure') alert(String(result.data?.error ?? 'Failed'));
 		await invalidateAll();
+	}
+
+	/* Undo and redo for map edits: tracks, outlines and positions */
+
+	type Change = { key: string; value: string | null };
+	type Step = { before: Change[]; after: Change[] };
+	const UNDOABLE = new Set([
+		'place',
+		'moveStation',
+		'movePort',
+		'addTrack',
+		'updateTrack',
+		'moveVertex',
+		'deleteTrack',
+		'footprint'
+	]);
+	let undoStack = $state<Step[]>([]);
+	let redoStack = $state<Step[]>([]);
+
+	/** What undo can restore, by key: t: track, e: entity, s: station, p: port. */
+	function capture() {
+		const m = new Map<string, string>();
+		for (const t of data.tracks) m.set(`t:${t.id}`, JSON.stringify(t.points));
+		for (const e of data.entities)
+			m.set(`e:${e.id}`, JSON.stringify({ kind: e.kind, map: e.map, footprint: e.footprint }));
+		for (const st of data.stations) m.set(`s:${st.id}`, JSON.stringify({ x: st.x, y: st.y }));
+		for (const p of data.ports) m.set(`p:${p.id}`, JSON.stringify({ x: p.x, y: p.y }));
+		return m;
+	}
+
+	/** Post a form action; map edits are recorded for undo. */
+	async function post(action: string, values: Record<string, string | number>) {
+		if (!UNDOABLE.has(action)) return send(action, values);
+		const before = capture();
+		await send(action, values);
+		const after = capture();
+		const step: Step = { before: [], after: [] };
+		for (const key of new Set([...before.keys(), ...after.keys()])) {
+			const [b, a] = [before.get(key) ?? null, after.get(key) ?? null];
+			// Only tracks are created and deleted here.
+			if (b === a || (!key.startsWith('t:') && (b === null || a === null))) continue;
+			step.before.push({ key, value: b });
+			step.after.push({ key, value: a });
+		}
+		if (step.before.length) ((undoStack = [...undoStack.slice(-99), step]), (redoStack = []));
+	}
+
+	async function undo() {
+		const step = undoStack.at(-1);
+		if (!step) return;
+		undoStack = undoStack.slice(0, -1);
+		await send('restore', { changes: JSON.stringify(step.before) });
+		redoStack = [...redoStack, step];
+	}
+	async function redo() {
+		const step = redoStack.at(-1);
+		if (!step) return;
+		redoStack = redoStack.slice(0, -1);
+		await send('restore', { changes: JSON.stringify(step.after) });
+		undoStack = [...undoStack, step];
 	}
 
 	// World map, or a grid if it fails to load.
@@ -515,21 +585,31 @@
 	});
 
 	// Drawn tracks; a selected track shows draggable points.
+	/** Tracks as drawn and routed: ends within a track width join (also saved on each edit). */
+	let tracks = $derived(joinEnds(data.tracks, trackWidthCm(data.settings)));
 	let graph = $derived(
 		buildGraph(
-			data.tracks.map((t) => t.points),
+			tracks.map((t) => t.points),
 			data.stations
 		)
 	);
 	$effect(() => {
 		if (!map) return;
 		groups.tracks.clearLayers();
+		trackLayers.clear();
 		if (!layers.tracks) return;
-		for (const t of data.tracks) {
+		for (const t of tracks) {
 			const sel = selected?.kind === 'track' && selected.id === t.id;
-			L.polyline(
+			const line = L.polyline(
 				t.points.map(([x, y]) => toLatLng(x, y)),
-				{ color: sel ? '#d8dbe0' : '#7d828b', weight: trackPx, opacity: 0.9, lineCap: 'butt' }
+				// Opaque with round ends, so joined tracks overlap without a seam.
+				{
+					color: sel ? '#d8dbe0' : '#7d828b',
+					weight: trackPx,
+					opacity: 1,
+					lineCap: 'round',
+					lineJoin: 'round'
+				}
 			)
 				.bindTooltip(`Track · ${fmt(pathLength(t.points) / 100_000, 2)} km`, { sticky: true })
 				.on('click', (e) => {
@@ -537,39 +617,103 @@
 					if (mode === 'select') ((selected = { kind: 'track', id: t.id }), inspect(null));
 				})
 				.addTo(groups.tracks);
+			trackLayers.set(t.id, line);
 		}
 	});
 	let selTrack = $derived(
 		selected?.kind === 'track' ? data.tracks.find((t) => t.id === selected!.id) : undefined
 	);
+	/* Editing points of the selected track or outline */
+
+	const trackLayers = new Map<string, Leaflet.Polyline>();
+	const outlineLayers = new Map<string, Leaflet.Polygon>();
+	let selOutline = $derived(
+		layers.footprints
+			? data.entities.find((e) => e.id === inspector.id && e.footprint.length > 2)
+			: undefined
+	);
+	/** The shape whose points can be dragged. */
+	let editing = $derived.by(() => {
+		if (mode !== 'select') return null;
+		if (selTrack) return { kind: 'track' as const, id: selTrack.id, points: selTrack.points };
+		if (selOutline)
+			return { kind: 'outline' as const, id: selOutline.id, points: selOutline.footprint };
+		return null;
+	});
+	const same = (a: Pt, b: Pt) => Math.hypot(a[0] - b[0], a[1] - b[1]) <= 1;
+	const ll = (pts: Pt[]) => pts.map(([x, y]) => toLatLng(x, y));
+
+	/** Redraw while dragging: the shape, and for tracks every track sharing the moved point. */
+	function preview(pts: Pt[], move?: { from: Pt; to: Pt }) {
+		if (editing?.kind === 'outline') return outlineLayers.get(editing.id)?.setLatLngs(ll(pts));
+		for (const t of tracks) {
+			const line = trackLayers.get(t.id);
+			if (t.id === editing?.id) line?.setLatLngs(ll(pts));
+			else if (move && t.points.some((q) => same(q, move.from)))
+				line?.setLatLngs(ll(t.points.map((q) => (same(q, move.from) ? move.to : q))));
+		}
+	}
+
 	$effect(() => {
 		if (!map) return;
 		groups.handles.clearLayers();
-		if (!selTrack || mode !== 'select') return;
-		const track = selTrack;
-		track.points.forEach((p, i) => {
-			const icon = L.divIcon({
-				className: '',
-				html: '<div class="map-handle"></div>',
-				iconSize: [0, 0]
-			});
-			L.marker(toLatLng(p[0], p[1]), { icon, draggable: true })
-				.on('click', (e) => L.DomEvent.stop(e))
+		const shape = editing;
+		if (!shape) return;
+		const { points } = shape;
+		const closed = shape.kind === 'outline';
+		const min = closed ? 3 : 2;
+		const pos = (m: Leaflet.Marker): Pt => {
+			const p = fromLatLng(m.getLatLng().lat, m.getLatLng().lng);
+			return [Math.round(p.x), Math.round(p.y)];
+		};
+		const save = (pts: Pt[]) =>
+			shape.kind === 'track'
+				? post('updateTrack', { id: shape.id, points: JSON.stringify(pts) })
+				: post('footprint', { id: shape.id, kind: kindOf(shape.id), points: JSON.stringify(pts) });
+		const handle = (at: Pt, cls: string) =>
+			L.marker(toLatLng(at[0], at[1]), {
+				icon: L.divIcon({
+					className: '',
+					html: `<div class="map-handle ${cls}"></div>`,
+					iconSize: [0, 0]
+				}),
+				draggable: true
+			}).on('click', (e) => L.DomEvent.stop(e));
+
+		points.forEach((p, i) => {
+			const moved = (m: Leaflet.Marker) => points.map((q, j) => (j === i ? pos(m) : q));
+			handle(p, '')
+				.on('drag', (e) => preview(moved(e.target), { from: p, to: pos(e.target) }))
 				.on('dragend', (e) => {
-					const ll = (e.target as Leaflet.Marker).getLatLng();
-					const to = fromLatLng(ll.lat, ll.lng);
-					post('moveVertex', { fromX: p[0], fromY: p[1], x: to.x, y: to.y });
+					if (shape.kind === 'outline') return save(moved(e.target));
+					const [x, y] = snap(pos(e.target), shape.id);
+					post('moveVertex', { fromX: p[0], fromY: p[1], x, y });
 				})
 				.on('contextmenu', (e) => {
 					L.DomEvent.stop(e);
-					if (track.points.length > 2)
-						post('updateTrack', {
-							id: track.id,
-							points: JSON.stringify(track.points.filter((_, j) => j !== i))
-						});
+					if (points.length > min) save(points.filter((_, j) => j !== i));
 				})
 				.addTo(groups.handles);
 		});
+		// Drag a midpoint to insert a point there.
+		const segs = closed ? points.length : points.length - 1;
+		for (let i = 0; i < segs; i++) {
+			const a = points[i];
+			const b = points[(i + 1) % points.length];
+			const inserted = (m: Leaflet.Marker) => [
+				...points.slice(0, i + 1),
+				pos(m),
+				...points.slice(i + 1)
+			];
+			handle([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], 'mid')
+				.on('drag', (e) => preview(inserted(e.target)))
+				.on('dragend', (e) => {
+					const pts = inserted(e.target);
+					if (shape.kind === 'track') pts[i + 1] = snap(pts[i + 1], shape.id);
+					save(pts);
+				})
+				.addTo(groups.handles);
+		}
 	});
 
 	// Factory and plant outlines.
@@ -577,11 +721,12 @@
 	$effect(() => {
 		if (!map) return;
 		groups.footprints.clearLayers();
+		outlineLayers.clear();
 		if (!layers.footprints) return;
 		for (const e of data.entities) {
 			if (e.footprint.length < 3) continue;
 			const sel = inspector.id === e.id;
-			L.polygon(
+			const shape = L.polygon(
 				e.footprint.map(([x, y]) => toLatLng(x, y)),
 				{
 					color: sel ? '#fff' : KIND_COLOR[e.kind],
@@ -599,6 +744,7 @@
 					if (mode === 'select') ((selected = null), inspect(e.id));
 				})
 				.addTo(groups.footprints);
+			outlineLayers.set(e.id, shape);
 		}
 	});
 
@@ -790,8 +936,16 @@
 
 	// Shortcuts for the tools, outside of inputs.
 	function onToolKey(e: KeyboardEvent) {
-		if (e.metaKey || e.ctrlKey || e.altKey) return;
 		if ((e.target as HTMLElement).closest('input, select, textarea')) return;
+		const z = e.key.toLowerCase() === 'z';
+		if ((e.metaKey || e.ctrlKey) && (z || e.key.toLowerCase() === 'y')) {
+			e.preventDefault();
+			if (drawing && draft.length && z && !e.shiftKey) draft = draft.slice(0, -1);
+			else if (z && !e.shiftKey) undo();
+			else redo();
+			return;
+		}
+		if (e.metaKey || e.ctrlKey || e.altKey) return;
 		if (drawing && draft.length) return;
 		const t = TOOLS.find((x) => x.key === e.key.toLowerCase());
 		if (t) setTool(t.id);
@@ -831,6 +985,13 @@
 					<t.icon size={18} />
 				</button>
 			{/each}
+			<hr />
+			<button title="Undo (⌘Z)" aria-label="Undo" disabled={!undoStack.length} onclick={undo}>
+				<Undo2 size={18} />
+			</button>
+			<button title="Redo (⇧⌘Z)" aria-label="Redo" disabled={!redoStack.length} onclick={redo}>
+				<Redo2 size={18} />
+			</button>
 			<hr />
 			<button
 				class:on={panel === 'layers'}
@@ -977,6 +1138,15 @@
 			</div>
 		{/if}
 
+		{#if editing?.kind === 'outline'}
+			<div class="hint">
+				<span>
+					Drag a corner to move it, drag a small point to add one, right-click a corner to remove
+					it.
+				</span>
+				<button class="btn small ghost" onclick={() => inspect(null)}>Done</button>
+			</div>
+		{/if}
 		{#if mode !== 'select'}
 			{@const outlined = data.entities.find((e) => e.id === outlineId)}
 			{@const placing = data.entities.find((e) => e.id === placeId)}
@@ -1281,7 +1451,8 @@
 						{fmt(pathLength(selTrack.points) / 100_000, 2)} km · {selTrack.points.length} points
 					</div>
 					<div class="muted small">
-						Drag a point to move it (joined tracks move with it). Right-click a point to remove it.
+						Drag a point to move it (joined tracks move with it), drag a small point to add one,
+						right-click a point to remove it.
 					</div>
 					<div class="row">
 						<button
@@ -1367,6 +1538,11 @@
 	}
 	.rail button:hover {
 		background: var(--panel-3);
+	}
+	.rail button:disabled {
+		opacity: 0.35;
+		cursor: default;
+		background: none;
 	}
 	.rail button.on {
 		background: var(--orange);
@@ -1592,6 +1768,14 @@
 		border: 2px solid #1b1307;
 		cursor: move;
 		pointer-events: auto;
+	}
+	.map-wrap :global(.map-handle.mid) {
+		width: 9px;
+		height: 9px;
+		background: #d8dbe0;
+		border-width: 1px;
+		opacity: 0.85;
+		cursor: copy;
 	}
 	.map-wrap :global(.map-port span) {
 		display: grid;

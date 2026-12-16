@@ -15,7 +15,7 @@ import {
 	railTrack
 } from '#lib/server/db/schema.ts';
 import { loadMapData, mapSettings, num, oneOf, str } from '#lib/server/repo.ts';
-import { parsePoints, type Pt } from '#lib/rail.ts';
+import { joinEnds, parsePoints, trackWidthCm, type Pt } from '#lib/rail.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 const nodeIds = new Set(NODES.map((n) => n.id));
@@ -48,6 +48,21 @@ const points = (fd: FormData) =>
 
 /** Vertices of other tracks this close move along with a dragged one. */
 const SAME_CM = 1;
+
+/** Save joins between track ends that lie within a track width of each other. */
+async function rejoin() {
+	const rows = (await db.select().from(railTrack)).map((r) => ({
+		...r,
+		points: parsePoints(r.points)
+	}));
+	const joined = joinEnds(rows, trackWidthCm(mapSettings()));
+	for (const [i, t] of joined.entries())
+		if (JSON.stringify(t.points) !== JSON.stringify(rows[i].points))
+			await db
+				.update(railTrack)
+				.set({ points: JSON.stringify(t.points) })
+				.where(eq(railTrack.id, t.id));
+}
 
 export const actions: Actions = {
 	claim: async ({ request }) => {
@@ -154,6 +169,7 @@ export const actions: Actions = {
 		const pts = points(await request.formData());
 		if (pts.length < 2) return fail(400, { error: 'A track needs at least two points' });
 		await db.insert(railTrack).values({ points: JSON.stringify(pts) });
+		await rejoin();
 	},
 
 	updateTrack: async ({ request }) => {
@@ -164,6 +180,7 @@ export const actions: Actions = {
 			.update(railTrack)
 			.set({ points: JSON.stringify(pts) })
 			.where(eq(railTrack.id, str(fd, 'id')));
+		await rejoin();
 	},
 
 	/** Move a vertex in every track that shares it, so joins stay joined. */
@@ -185,6 +202,7 @@ export const actions: Actions = {
 					.set({ points: JSON.stringify(next) })
 					.where(eq(railTrack.id, t.id));
 		}
+		await rejoin();
 	},
 
 	deleteTrack: async ({ request }) => {
@@ -212,5 +230,47 @@ export const actions: Actions = {
 			.update(table)
 			.set({ footprint: pts.length ? JSON.stringify(pts) : null, ...centre })
 			.where(eq(table.id, id));
+	},
+
+	/** Put back tracks, outlines and positions captured by the map's undo history. */
+	restore: async ({ request }) => {
+		let changes: { key: string; value: string | null }[];
+		try {
+			changes = JSON.parse(str(await request.formData(), 'changes'));
+			if (!Array.isArray(changes)) throw new Error();
+		} catch {
+			return fail(400, { error: 'Invalid changes' });
+		}
+		for (const { key, value } of changes) {
+			const [type, id] = [key.slice(0, 1), key.slice(2)];
+			if (type === 't') {
+				const pts = parsePoints(value);
+				if (pts.length < 2) await db.delete(railTrack).where(eq(railTrack.id, id));
+				else
+					await db
+						.insert(railTrack)
+						.values({ id, points: JSON.stringify(pts) })
+						.onConflictDoUpdate({ target: railTrack.id, set: { points: JSON.stringify(pts) } });
+				continue;
+			}
+			if (value === null) continue;
+			const v = JSON.parse(value);
+			if (type === 'e') {
+				const table = TABLES[oneOf(String(v.kind), ENTITY_KINDS, 'factory')];
+				const pts = parsePoints(JSON.stringify(v.footprint));
+				await db
+					.update(table)
+					.set({
+						mapX: v.map?.x ?? null,
+						mapY: v.map?.y ?? null,
+						footprint: pts.length > 2 ? JSON.stringify(pts) : null
+					})
+					.where(eq(table.id, id));
+			} else if (type === 's' || type === 'p') {
+				const table = type === 's' ? trainStation : dronePort;
+				if (Number.isFinite(v.x) && Number.isFinite(v.y))
+					await db.update(table).set({ x: v.x, y: v.y }).where(eq(table.id, id));
+			}
+		}
 	}
 };

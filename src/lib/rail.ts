@@ -184,3 +184,38 @@ export function simplify(pts: Pt[], tol: number): Pt[] {
 	if (worst <= tol) return [pts[0], pts[pts.length - 1]];
 	return [...simplify(pts.slice(0, at + 1), tol).slice(0, -1), ...simplify(pts.slice(at), tol)];
 }
+
+/** Drawn track width in cm. */
+export const trackWidthCm = (s: MapSettings) => s.trackWidth * PLATFORM_WIDTH_M * 100;
+
+/**
+ * Join track ends to nearby tracks: to another track's end if one is within `tol`, else to its
+ * nearest point or onto it. Returns tracks with changed points only where something moved.
+ */
+export function joinEnds<T extends { id: string; points: Pt[] }>(tracks: T[], tol: number): T[] {
+	const out = tracks.map((t) => ({ ...t, points: [...t.points] }));
+	for (const t of out) {
+		if (t.points.length < 2) continue;
+		for (const end of [0, t.points.length - 1]) {
+			const p = t.points[end];
+			const others = out.filter((o) => o !== t && o.points.length > 1);
+			const d = (q: Pt) => dist(p, q);
+			const pick = (pts: Pt[]) =>
+				pts.filter((q) => d(q) <= tol).sort((a, b) => d(a) - d(b))[0] as Pt | undefined;
+			let to =
+				pick(others.flatMap((o) => [o.points[0], o.points[o.points.length - 1]])) ??
+				pick(others.flatMap((o) => o.points));
+			if (!to) {
+				let best: { pt: Pt; d: number } | null = null;
+				for (const o of others)
+					for (let i = 1; i < o.points.length; i++) {
+						const pr = project(p, o.points[i - 1], o.points[i]);
+						if (pr.d <= tol && (!best || pr.d < best.d)) best = pr;
+					}
+				if (best) to = [Math.round(best.pt[0]), Math.round(best.pt[1])];
+			}
+			if (to && d(to) > 0) t.points[end] = to;
+		}
+	}
+	return out;
+}
