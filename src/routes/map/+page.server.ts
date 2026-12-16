@@ -11,9 +11,11 @@ import {
 	nuclearPlant,
 	powerPlant,
 	trainStation,
-	dronePort
+	dronePort,
+	railTrack
 } from '#lib/server/db/schema.ts';
-import { loadMapData, num, oneOf, str } from '#lib/server/repo.ts';
+import { loadMapData, mapSettings, num, oneOf, str } from '#lib/server/repo.ts';
+import { parsePoints, type Pt } from '#lib/rail.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 const nodeIds = new Set(NODES.map((n) => n.id));
@@ -27,8 +29,8 @@ async function setFeeds(claimId: string, fd: FormData) {
 }
 
 export const load: PageServerLoad = async () => {
-	const { lines } = await loadMapData();
-	return { lines };
+	const { lines, tracks } = await loadMapData();
+	return { lines, tracks, settings: mapSettings() };
 };
 
 const TABLES = { factory, power: powerPlant, nuclear: nuclearPlant };
@@ -39,6 +41,13 @@ const coord = (fd: FormData, key: string) => {
 	const n = Number(v);
 	return v !== '' && Number.isFinite(n) ? n : null;
 };
+
+/** Points from a JSON form field, rounded to whole cm. */
+const points = (fd: FormData) =>
+	parsePoints(str(fd, 'points')).map(([x, y]) => [Math.round(x), Math.round(y)] as Pt);
+
+/** Vertices of other tracks this close move along with a dragged one. */
+const SAME_CM = 1;
 
 export const actions: Actions = {
 	claim: async ({ request }) => {
@@ -139,5 +148,69 @@ export const actions: Actions = {
 			.update(dronePort)
 			.set({ x, y })
 			.where(eq(dronePort.id, str(fd, 'id')));
+	},
+
+	addTrack: async ({ request }) => {
+		const pts = points(await request.formData());
+		if (pts.length < 2) return fail(400, { error: 'A track needs at least two points' });
+		await db.insert(railTrack).values({ points: JSON.stringify(pts) });
+	},
+
+	updateTrack: async ({ request }) => {
+		const fd = await request.formData();
+		const pts = points(fd);
+		if (pts.length < 2) return fail(400, { error: 'A track needs at least two points' });
+		await db
+			.update(railTrack)
+			.set({ points: JSON.stringify(pts) })
+			.where(eq(railTrack.id, str(fd, 'id')));
+	},
+
+	/** Move a vertex in every track that shares it, so joins stay joined. */
+	moveVertex: async ({ request }) => {
+		const fd = await request.formData();
+		const from: Pt = [num(fd, 'fromX'), num(fd, 'fromY')];
+		const to: Pt = [Math.round(num(fd, 'x')), Math.round(num(fd, 'y'))];
+		for (const t of await db.select().from(railTrack)) {
+			const pts = parsePoints(t.points);
+			let moved = false;
+			const next = pts.map((p) => {
+				if (Math.hypot(p[0] - from[0], p[1] - from[1]) > SAME_CM) return p;
+				moved = true;
+				return to;
+			});
+			if (moved)
+				await db
+					.update(railTrack)
+					.set({ points: JSON.stringify(next) })
+					.where(eq(railTrack.id, t.id));
+		}
+	},
+
+	deleteTrack: async ({ request }) => {
+		const fd = await request.formData();
+		await db.delete(railTrack).where(eq(railTrack.id, str(fd, 'id')));
+	},
+
+	/** Set or clear (no points) an entity's outline; places it at the centre if not placed. */
+	footprint: async ({ request }) => {
+		const fd = await request.formData();
+		const table = TABLES[oneOf(str(fd, 'kind'), ENTITY_KINDS, 'factory')];
+		const id = str(fd, 'id');
+		const pts = points(fd);
+		if (pts.length && pts.length < 3) return fail(400, { error: 'An outline needs three points' });
+		const [row] = await db.select({ mapX: table.mapX }).from(table).where(eq(table.id, id));
+		if (!row) return fail(404, { error: 'Not found' });
+		const centre =
+			pts.length && row.mapX === null
+				? {
+						mapX: pts.reduce((t, p) => t + p[0], 0) / pts.length,
+						mapY: pts.reduce((t, p) => t + p[1], 0) / pts.length
+					}
+				: {};
+		await db
+			.update(table)
+			.set({ footprint: pts.length ? JSON.stringify(pts) : null, ...centre })
+			.where(eq(table.id, id));
 	}
 };

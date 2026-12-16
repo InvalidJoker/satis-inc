@@ -36,12 +36,6 @@
 </div>
 
 <style>
-	.nowrap {
-		white-space: nowrap;
-	}
-	.table-wrap {
-		overflow-x: auto;
-	}
 	:global(.badge.pipe) {
 		color: var(--fluid);
 	}

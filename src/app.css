@@ -407,3 +407,70 @@ tr:hover td {
 .spacer {
 	flex: 1;
 }
+.small {
+	font-size: 0.82rem;
+}
+.nowrap {
+	white-space: nowrap;
+}
+.table-wrap {
+	overflow-x: auto;
+}
+/* Intro text under a page head */
+.intro {
+	max-width: 72ch;
+	margin: 0 0 1rem;
+}
+
+/* A button that looks like a link */
+.link {
+	background: none;
+	border: none;
+	color: var(--orange);
+	cursor: pointer;
+	padding: 0;
+	font: inherit;
+	text-align: left;
+}
+.link:hover {
+	text-decoration: underline;
+}
+
+/* Tabs on editor pages */
+.tabs {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 2px;
+	border-bottom: 2px solid var(--orange);
+}
+.tabs button {
+	background: var(--panel-2);
+	border: 1px solid var(--line);
+	border-bottom: none;
+	color: var(--muted);
+	padding: 0.5rem 1rem;
+	font-family: var(--font-head);
+	text-transform: uppercase;
+	letter-spacing: 0.08em;
+	cursor: pointer;
+	clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 0 100%);
+}
+.tabs button.active {
+	background: var(--orange);
+	color: #1b1307;
+}
+
+/* Lists of carried items (trains, drones) */
+.carries {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+.carries li {
+	display: flex;
+	align-items: center;
+	gap: 0.4rem;
+	padding: 0.2rem 0;
+	font-size: 0.88rem;
+	border-bottom: 1px solid var(--panel-2);
+}

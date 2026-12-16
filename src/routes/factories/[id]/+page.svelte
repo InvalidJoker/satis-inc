@@ -85,7 +85,7 @@
 			<header><h2>Calculator links</h2></header>
 			<div class="body stack">
 				{#each f.links as l (l.id)}
-					<div class="row link">
+					<div class="row link-item">
 						<span class="badge planned">{calculatorName(l.url)}</span>
 						<a href={l.url} target="_blank" rel="noopener noreferrer" class="grow-link">
 							{l.label || l.url}
@@ -277,7 +277,7 @@
 </div>
 
 <style>
-	.link {
+	.link-item {
 		flex-wrap: nowrap;
 	}
 	.grow-link {

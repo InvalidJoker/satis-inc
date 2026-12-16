@@ -39,6 +39,8 @@ export const factory = sqliteTable('factory', {
 	/** World position on the map (Unreal units); null when not placed. */
 	mapX: real('map_x'),
 	mapY: real('map_y'),
+	/** JSON [[x, y], ...] outline on the map (Unreal units); null when not drawn. */
+	footprint: text('footprint'),
 	createdAt: createdAt()
 });
 
@@ -97,6 +99,8 @@ export const nuclearPlant = sqliteTable('nuclear_plant', {
 	/** World position on the map (Unreal units); null when not placed. */
 	mapX: real('map_x'),
 	mapY: real('map_y'),
+	/** JSON [[x, y], ...] outline on the map (Unreal units); null when not drawn. */
+	footprint: text('footprint'),
 	createdAt: createdAt()
 });
 
@@ -119,6 +123,8 @@ export const powerPlant = sqliteTable('power_plant', {
 	/** World position on the map (Unreal units); null when not placed. */
 	mapX: real('map_x'),
 	mapY: real('map_y'),
+	/** JSON [[x, y], ...] outline on the map (Unreal units); null when not drawn. */
+	footprint: text('footprint'),
 	createdAt: createdAt()
 });
 
@@ -208,6 +214,13 @@ export const trainCargo = sqliteTable('train_cargo', {
 	/** Item name, as in factory inputs and outputs. */
 	item: text('item').notNull(),
 	rate: real('rate').notNull()
+});
+
+/** A drawn stretch of railway: JSON [[x, y], ...] in Unreal units. */
+export const railTrack = sqliteTable('rail_track', {
+	id: id(),
+	points: text('points').notNull(),
+	createdAt: createdAt()
 });
 
 /** Key/value app settings. */

@@ -1,4 +1,5 @@
 import { asc, eq } from 'drizzle-orm';
+import { MAP_SETTINGS, parsePoints, type MapSettings } from '#lib/rail.ts';
 import { db } from './db';
 import * as t from './db/schema';
 
@@ -74,15 +75,18 @@ export function setSetting(key: string, value: unknown) {
 
 /* Map and trains */
 
+export const mapSettings = () => getSetting<MapSettings>('map', MAP_SETTINGS);
+
 export async function loadMapData() {
-	const [claims, feeds, stations, lines, stops, ports, cargo] = await Promise.all([
+	const [claims, feeds, stations, lines, stops, ports, cargo, tracks] = await Promise.all([
 		db.select().from(t.nodeClaim),
 		db.select().from(t.claimFactory),
 		db.select().from(t.trainStation).orderBy(asc(t.trainStation.name)),
 		db.select().from(t.trainLine).orderBy(asc(t.trainLine.name)),
 		db.select().from(t.trainStop).orderBy(asc(t.trainStop.position)),
 		db.select().from(t.dronePort).orderBy(asc(t.dronePort.name)),
-		db.select().from(t.trainCargo).orderBy(asc(t.trainCargo.item))
+		db.select().from(t.trainCargo).orderBy(asc(t.trainCargo.item)),
+		db.select().from(t.railTrack).orderBy(asc(t.railTrack.createdAt))
 	]);
 	return {
 		claims: claims.map((c) => ({
@@ -92,6 +96,9 @@ export async function loadMapData() {
 		})),
 		stations: stations.map((s) => ({ ...s, createdAt: s.createdAt.getTime() })),
 		ports: ports.map((p) => ({ ...p, createdAt: p.createdAt.getTime() })),
+		tracks: tracks
+			.map((r) => ({ id: r.id, points: parsePoints(r.points) }))
+			.filter((r) => r.points.length > 1),
 		lines: lines.map((l) => ({
 			...l,
 			createdAt: l.createdAt.getTime(),

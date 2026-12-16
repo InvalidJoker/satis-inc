@@ -1,5 +1,6 @@
 /** Train line timing and capacity (satisfactory.wiki.gg: Freight Car, Freight Platform, Electric Locomotive). */
 import { ITEMS, isLiquid, itemId } from '#lib/data/game/index.ts';
+import { lineLegs, type buildGraph } from '#lib/rail.ts';
 
 export const FREIGHT_CAR_SLOTS = 32;
 export const FLUID_CAR_M3 = 2400;
@@ -31,9 +32,11 @@ export interface ItemFlow {
 }
 
 export interface LineResult {
-	/** Straight-line loop through all stops, km. */
+	/** Loop through all stops, km: along tracks where connected, else straight. */
 	km: number;
-	/** Estimate: straight line at top speed plus docking at each stop. */
+	/** Legs of the loop not connected by tracks. */
+	offTrack: number;
+	/** Estimate: distance at top speed plus docking at each stop. */
 	estimate: number;
 	/** Round trip used for capacity, minutes. */
 	trip: number;
@@ -45,16 +48,18 @@ export interface LineResult {
 	balanced: boolean;
 }
 
-export function computeLine(line: Line, stations: Map<string, Station>): LineResult {
-	const pts = line.stops.map((s) => stations.get(s.stationId)).filter((s) => !!s);
-	let km = 0;
-	if (pts.length > 1) {
-		for (let i = 0; i < pts.length; i++) {
-			const a = pts[i];
-			const b = pts[(i + 1) % pts.length];
-			km += Math.hypot(a.x - b.x, a.y - b.y) / 100_000;
-		}
-	}
+export function computeLine(
+	line: Line,
+	stations: Map<string, Station>,
+	graph: ReturnType<typeof buildGraph>
+): LineResult {
+	const legs = lineLegs(
+		graph,
+		line.stops.map((s) => s.stationId),
+		stations
+	);
+	const km = legs.reduce((t, l) => t + l.cm, 0) / 100_000;
+	const offTrack = legs.filter((l) => !l.onTrack).length;
 	const estimate = (km / TOP_SPEED_KMH) * 60 + (line.stops.length * DOCK_SECONDS) / 60;
 	const trip = line.tripMinutes ?? estimate;
 
@@ -87,6 +92,7 @@ export function computeLine(line: Line, stations: Map<string, Station>): LineRes
 	const fluidCars = items.filter((f) => f.liquid).reduce((t, f) => t + f.space, 0);
 	return {
 		km,
+		offTrack,
 		estimate,
 		trip,
 		items,

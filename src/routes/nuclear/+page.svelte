@@ -538,37 +538,6 @@
 </div>
 
 <style>
-	.small {
-		font-size: 0.82rem;
-	}
-	.nowrap {
-		white-space: nowrap;
-	}
-	.table-wrap {
-		overflow-x: auto;
-	}
-	.tabs {
-		display: flex;
-		gap: 2px;
-		border-bottom: 2px solid var(--orange);
-		flex-wrap: wrap;
-	}
-	.tabs button {
-		background: var(--panel-2);
-		border: 1px solid var(--line);
-		border-bottom: none;
-		color: var(--muted);
-		padding: 0.5rem 1rem;
-		font-family: var(--font-head);
-		text-transform: uppercase;
-		letter-spacing: 0.08em;
-		cursor: pointer;
-		clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 0 100%);
-	}
-	.tabs button.active {
-		background: var(--orange);
-		color: #1b1307;
-	}
 	.scenario {
 		border-left: 3px solid var(--good);
 		padding: 0.4rem 0.7rem;

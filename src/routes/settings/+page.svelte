@@ -4,6 +4,7 @@
 	import ItemLabel from '#lib/components/ItemLabel.svelte';
 	import ItemIcon from '#lib/components/ItemIcon.svelte';
 	import { fmt } from '#lib/data/items.ts';
+	import { PLATFORM_WIDTH_M } from '#lib/rail.ts';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -86,10 +87,41 @@
 	{/if}
 </div>
 
+<form
+	class="panel map-settings"
+	method="POST"
+	action="?/map"
+	use:enhance={() =>
+		({ update }) =>
+			update({ reset: false })}
+>
+	<header><h2>Map</h2></header>
+	<div class="body form-row">
+		<label class="narrow">
+			Track width (platforms)
+			<input
+				name="trackWidth"
+				type="number"
+				min="0.1"
+				max="10"
+				step="0.1"
+				value={data.map.trackWidth}
+			/>
+		</label>
+		<span class="muted">
+			Drawn tracks are {fmt(data.map.trackWidth * PLATFORM_WIDTH_M, 0)} m wide (one platform is {PLATFORM_WIDTH_M}
+			m).
+		</span>
+		<button class="btn ghost">Save</button>
+	</div>
+</form>
+
 <style>
-	.intro {
-		max-width: 70ch;
-		margin: 0 0 1rem;
+	.map-settings {
+		margin-top: 1.2rem;
+	}
+	.map-settings .form-row {
+		align-items: end;
 	}
 	.groups {
 		display: grid;

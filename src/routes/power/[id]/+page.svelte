@@ -221,33 +221,9 @@
 </div>
 
 <style>
-	.small {
-		font-size: 0.82rem;
-	}
 	.value.row {
 		display: flex;
 		align-items: center;
 		gap: 0.4rem;
-	}
-	.tabs {
-		display: flex;
-		gap: 2px;
-		border-bottom: 2px solid var(--orange);
-	}
-	.tabs button {
-		background: var(--panel-2);
-		border: 1px solid var(--line);
-		border-bottom: none;
-		color: var(--muted);
-		padding: 0.5rem 1rem;
-		font-family: var(--font-head);
-		text-transform: uppercase;
-		letter-spacing: 0.08em;
-		cursor: pointer;
-		clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 0 100%);
-	}
-	.tabs button.active {
-		background: var(--orange);
-		color: #1b1307;
 	}
 </style>

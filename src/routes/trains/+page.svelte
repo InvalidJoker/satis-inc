@@ -6,6 +6,7 @@
 	import { FLOW_LABEL, TRAIN_FLOWS } from '#lib/domain.ts';
 	import ItemLabel from '#lib/components/ItemLabel.svelte';
 	import { FREIGHT_CAR_SLOTS, computeLine } from '#lib/train-calc.ts';
+	import { buildGraph } from '#lib/rail.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -17,7 +18,15 @@
 	const carried = (lineId: string) => data.connections.filter((c) => c.lineId === lineId);
 
 	let entityById = $derived(new Map(data.entities.map((e) => [e.id, e])));
-	let results = $derived(new Map(data.lines.map((l) => [l.id, computeLine(l, stationById)])));
+	let graph = $derived(
+		buildGraph(
+			data.tracks.map((t) => t.points),
+			data.stations
+		)
+	);
+	let results = $derived(
+		new Map(data.lines.map((l) => [l.id, computeLine(l, stationById, graph)]))
+	);
 
 	/** Items the station's factory makes (pick-up) or needs (delivery), with what is left. */
 	function choices(stationId: string) {
@@ -219,7 +228,9 @@
 								<span>
 									Round trip {fmt(res.trip, 1)} min
 									{line.tripMinutes === null
-										? '(estimate: straight line at 120 km/h + 27 s per stop)'
+										? res.offTrack
+											? `(estimate at 120 km/h + 27 s per stop; ${res.offTrack} legs off the drawn tracks counted as straight lines)`
+											: '(estimate along drawn tracks at 120 km/h + 27 s per stop)'
 										: '(measured)'}
 								</span>
 							</div>
@@ -396,21 +407,8 @@
 </div>
 
 <style>
-	.small {
-		font-size: 0.82rem;
-	}
 	.carries {
-		list-style: none;
-		margin: 0 0 0.6rem;
-		padding: 0;
-	}
-	.carries li {
-		display: flex;
-		align-items: center;
-		gap: 0.4rem;
-		padding: 0.2rem 0;
-		font-size: 0.88rem;
-		border-bottom: 1px solid var(--panel-2);
+		margin-bottom: 0.6rem;
 	}
 	.carries .ent {
 		background: none;
@@ -422,9 +420,6 @@
 	}
 	.carries .ent:hover {
 		text-decoration: underline;
-	}
-	.carries .spacer {
-		flex: 1;
 	}
 	.stops {
 		list-style: none;

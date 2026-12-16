@@ -6,7 +6,15 @@ import { computePlant } from '#lib/nuclear-calc.ts';
 import { neededItems, pickRecipes } from '#lib/production/recipes.ts';
 import { db } from '#lib/server/db/index.ts';
 import { unlockedRecipe } from '#lib/server/db/schema.ts';
-import { loadNuclear, loadPowerPlants, loadUnlocked, str } from '#lib/server/repo.ts';
+import {
+	loadNuclear,
+	loadPowerPlants,
+	loadUnlocked,
+	mapSettings,
+	num,
+	setSetting,
+	str
+} from '#lib/server/repo.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async () => {
@@ -35,10 +43,18 @@ export const load: PageServerLoad = async () => {
 		}))
 		.filter((g) => g.alternates.length)
 		.sort((a, b) => a.item.localeCompare(b.item));
-	return { groups, unlocked };
+	return { groups, unlocked, map: mapSettings() };
 };
 
 export const actions: Actions = {
+	map: async ({ request }) => {
+		const fd = await request.formData();
+		setSetting('map', {
+			...mapSettings(),
+			trackWidth: Math.min(10, Math.max(0.1, num(fd, 'trackWidth', 1)))
+		});
+	},
+
 	toggle: async ({ request }) => {
 		const fd = await request.formData();
 		const id = str(fd, 'id');

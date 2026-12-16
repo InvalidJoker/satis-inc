@@ -15,7 +15,17 @@
 		extractorPower,
 		extractorsFor
 	} from '#lib/data/extraction.ts';
-	import { MAP_BOUNDS, fromLatLng, toLatLng } from '#lib/map.ts';
+	import { MAP_BOUNDS, MAP_SCALE, fromLatLng, toLatLng } from '#lib/map.ts';
+	import {
+		PLATFORM_WIDTH_M,
+		buildGraph,
+		lineLegs,
+		pathLength,
+		polygonArea,
+		project,
+		simplify,
+		type Pt
+	} from '#lib/rail.ts';
 	import { imageTileLayer } from '#lib/map-tiles.ts';
 	import ItemIcon from '#lib/components/ItemIcon.svelte';
 	import { KIND_LABEL } from '#lib/entities.ts';
@@ -39,18 +49,32 @@
 		nodes: true,
 		entities: true,
 		stations: true,
+		tracks: true,
 		lines: true,
+		footprints: true,
 		ports: true,
 		drones: true
 	});
 	let onlyFree = $state(false);
 
 	/* Selection and modes */
-	type Selected = { kind: 'node' | 'station' | 'port'; id: string } | null;
+	type Selected = { kind: 'node' | 'station' | 'port' | 'track'; id: string } | null;
 	let selected = $state<Selected>(null);
-	let mode = $state<'select' | 'place' | 'addStation' | 'moveStation' | 'addPort' | 'movePort'>(
-		'select'
-	);
+	let mode = $state<
+		| 'select'
+		| 'place'
+		| 'addStation'
+		| 'moveStation'
+		| 'addPort'
+		| 'movePort'
+		| 'drawTrack'
+		| 'drawOutline'
+	>('select');
+	/** Points of the track or outline being drawn. */
+	let draft = $state<Pt[]>([]);
+	/** Entity whose outline is being drawn. */
+	let outlineId = $state('');
+	let drawing = $derived(mode === 'drawTrack' || mode === 'drawOutline');
 	let pendingPort = $state<{ x: number; y: number } | null>(null);
 	let placeId = $state('');
 	let pending = $state<{ x: number; y: number } | null>(null);
@@ -113,6 +137,13 @@
 	let groups: Record<string, Leaflet.LayerGroup> = {};
 	let imageLayer: Leaflet.GridLayer | null = null;
 	let renderer: Leaflet.Canvas;
+	let zoom = $state(0);
+
+	/** Screen pixels for a length in world cm at the current zoom. */
+	const px = (cm: number) => (cm / MAP_SCALE) * 2 ** zoom;
+	/** World cm for a length in screen pixels. */
+	const cmOf = (pixels: number) => (pixels * MAP_SCALE) / 2 ** zoom;
+	let trackPx = $derived(Math.max(2, px(data.settings.trackWidth * PLATFORM_WIDTH_M * 100)));
 
 	const bounds = (b = MAP_BOUNDS) =>
 		[toLatLng(b.xMin, b.yMin), toLatLng(b.xMax, b.yMax)] as [[number, number], [number, number]];
@@ -152,16 +183,25 @@
 			});
 			for (const k of [
 				'grid',
+				'footprints',
 				'nodes',
 				'claims',
+				'tracks',
 				'lines',
 				'drones',
 				'stations',
 				'ports',
-				'entities'
+				'entities',
+				'draft',
+				'handles'
 			]) {
 				groups[k] = L.layerGroup().addTo(m);
 			}
+			zoom = m.getZoom();
+			m.on('zoomend', () => (zoom = m.getZoom()));
+			m.on('mousedown', (e: Leaflet.LeafletMouseEvent) => strokeStart(e));
+			m.on('mousemove', (e: Leaflet.LeafletMouseEvent) => strokeMove(e));
+			m.on('mouseup', () => strokeEnd());
 			m.on('click', (e: Leaflet.LeafletMouseEvent) =>
 				onMapClick(fromLatLng(e.latlng.lat, e.latlng.lng))
 			);
@@ -197,7 +237,11 @@
 	});
 
 	function onMapClick(pos: { x: number; y: number }) {
-		if (mode === 'place' && placeId) {
+		if (skipClick) {
+			skipClick = false;
+		} else if (drawing) {
+			addPoint([pos.x, pos.y]);
+		} else if (mode === 'place' && placeId) {
 			place(placeId, pos);
 			inspect(placeId);
 			placeId = '';
@@ -216,6 +260,118 @@
 			selected = null;
 			inspect(null);
 		}
+	}
+
+	/* Drawing tracks and outlines */
+
+	/** Snap to stations and track points, then onto tracks; outlines snap to their first point. */
+	function snap(p: Pt): Pt {
+		const tol = cmOf(12);
+		const near = (q: Pt) => Math.hypot(p[0] - q[0], p[1] - q[1]) <= tol;
+		if (mode === 'drawOutline') return draft.length > 2 && near(draft[0]) ? draft[0] : p;
+		const pts: Pt[] = [
+			...data.stations.map((s) => [s.x, s.y] as Pt),
+			...data.tracks.flatMap((t) => t.points)
+		];
+		const hit = pts.find(near);
+		if (hit) return hit;
+		for (const t of data.tracks)
+			for (let i = 1; i < t.points.length; i++) {
+				const pr = project(p, t.points[i - 1], t.points[i]);
+				if (pr.d <= tol) return [Math.round(pr.pt[0]), Math.round(pr.pt[1])];
+			}
+		return p;
+	}
+
+	function addPoint(raw: Pt) {
+		const p = snap(raw);
+		const last = draft.at(-1);
+		// Clicking the last point again (or a double click) finishes; the first point closes an outline.
+		if (last && Math.hypot(p[0] - last[0], p[1] - last[1]) <= cmOf(6)) return finishDraft();
+		const first = draft[0];
+		if (mode === 'drawOutline' && draft.length > 2 && p[0] === first[0] && p[1] === first[1])
+			return finishDraft();
+		draft = [...draft, p];
+	}
+
+	function stopDrawing() {
+		draft = [];
+		outlineId = '';
+		mode = 'select';
+	}
+
+	async function finishDraft() {
+		const pts = draft.map(([x, y]) => [Math.round(x), Math.round(y)]);
+		if (mode === 'drawTrack' && pts.length > 1) {
+			await post('addTrack', { points: JSON.stringify(pts) });
+		} else if (mode === 'drawOutline' && outlineId && pts.length > 2) {
+			const id = outlineId;
+			await post('footprint', { id, kind: kindOf(id), points: JSON.stringify(pts) });
+			inspect(id);
+		} else return;
+		stopDrawing();
+	}
+
+	function onKey(e: KeyboardEvent) {
+		if (!drawing || (e.target as HTMLElement).closest('input, select, textarea')) return;
+		if (e.key === ' ') panning = true;
+		else if (e.key === 'Escape') stopDrawing();
+		else if (e.key === 'Enter') finishDraft();
+		else if (e.key === 'Backspace') draft = draft.slice(0, -1);
+		else return;
+		e.preventDefault();
+	}
+
+	/* Freehand: drag to draw a track; a stroke that starts a track saves it on release. */
+	let stroke: Pt[] | null = null;
+	let strokeBase: Pt[] | null = null;
+	let skipClick = false;
+	let panning = $state(false);
+
+	function strokeStart(e: Leaflet.LeafletMouseEvent) {
+		if (mode !== 'drawTrack' || panning || e.originalEvent.button !== 0) return;
+		const p = fromLatLng(e.latlng.lat, e.latlng.lng);
+		stroke = [[p.x, p.y]];
+	}
+	function strokeMove(e: Leaflet.LeafletMouseEvent) {
+		if (!stroke) return;
+		const p = fromLatLng(e.latlng.lat, e.latlng.lng);
+		const last = stroke.at(-1)!;
+		if (Math.hypot(p.x - last[0], p.y - last[1]) < cmOf(4)) return;
+		stroke.push([p.x, p.y]);
+		// Show it as it is drawn.
+		draft = [...(strokeBase ??= draft), ...stroke];
+	}
+	function strokeEnd() {
+		const s = stroke;
+		const base = strokeBase ?? draft;
+		stroke = null;
+		strokeBase = null;
+		// A plain click is handled by the click event.
+		if (!s || s.length < 3) return;
+		skipClick = true;
+		const pts = simplify(s, cmOf(2));
+		pts[0] = base.at(-1) ?? snap(pts[0]);
+		pts[pts.length - 1] = snap(pts[pts.length - 1]);
+		draft = [...base.slice(0, -1), ...pts];
+		if (!base.length) finishDraft();
+	}
+
+	// While drawing tracks the mouse draws; hold Space to pan. Double click finishes instead of zooming.
+	$effect(() => {
+		if (!map) return;
+		if (drawing) map.doubleClickZoom.disable();
+		else map.doubleClickZoom.enable();
+		if (mode === 'drawTrack' && !panning) map.dragging.disable();
+		else map.dragging.enable();
+	});
+
+	/** Clicks on map objects add a point while drawing; true when handled. */
+	function drawClick(e: Leaflet.LeafletMouseEvent) {
+		L.DomEvent.stop(e);
+		if (!drawing) return false;
+		onMapClick(fromLatLng(e.latlng.lat, e.latlng.lng));
+		return true;
 	}
 
 	async function post(action: string, values: Record<string, string | number>) {
@@ -297,7 +453,7 @@
 					direction: 'top'
 				})
 				.on('click', (e) => {
-					L.DomEvent.stop(e);
+					if (drawClick(e)) return;
 					if (mode === 'select') ((selected = { kind: 'node', id: n.id }), inspect(null));
 				})
 				.addTo(g);
@@ -320,7 +476,7 @@
 			});
 			L.marker(pos, { icon, draggable: mode === 'select' })
 				.on('click', (ev) => {
-					L.DomEvent.stop(ev);
+					if (drawClick(ev)) return;
 					selected = null;
 					inspect(e.id);
 				})
@@ -345,6 +501,115 @@
 		}
 	});
 
+	// Drawn tracks; a selected track shows draggable points.
+	let graph = $derived(
+		buildGraph(
+			data.tracks.map((t) => t.points),
+			data.stations
+		)
+	);
+	$effect(() => {
+		if (!map) return;
+		groups.tracks.clearLayers();
+		if (!layers.tracks) return;
+		for (const t of data.tracks) {
+			const sel = selected?.kind === 'track' && selected.id === t.id;
+			L.polyline(
+				t.points.map(([x, y]) => toLatLng(x, y)),
+				{ color: sel ? '#d8dbe0' : '#7d828b', weight: trackPx, opacity: 0.9, lineCap: 'butt' }
+			)
+				.bindTooltip(`Track · ${fmt(pathLength(t.points) / 100_000, 2)} km`, { sticky: true })
+				.on('click', (e) => {
+					if (drawClick(e)) return;
+					if (mode === 'select') ((selected = { kind: 'track', id: t.id }), inspect(null));
+				})
+				.addTo(groups.tracks);
+		}
+	});
+	let selTrack = $derived(
+		selected?.kind === 'track' ? data.tracks.find((t) => t.id === selected!.id) : undefined
+	);
+	$effect(() => {
+		if (!map) return;
+		groups.handles.clearLayers();
+		if (!selTrack || mode !== 'select') return;
+		const track = selTrack;
+		track.points.forEach((p, i) => {
+			const icon = L.divIcon({
+				className: '',
+				html: '<div class="map-handle"></div>',
+				iconSize: [0, 0]
+			});
+			L.marker(toLatLng(p[0], p[1]), { icon, draggable: true })
+				.on('click', (e) => L.DomEvent.stop(e))
+				.on('dragend', (e) => {
+					const ll = (e.target as Leaflet.Marker).getLatLng();
+					const to = fromLatLng(ll.lat, ll.lng);
+					post('moveVertex', { fromX: p[0], fromY: p[1], x: to.x, y: to.y });
+				})
+				.on('contextmenu', (e) => {
+					L.DomEvent.stop(e);
+					if (track.points.length > 2)
+						post('updateTrack', {
+							id: track.id,
+							points: JSON.stringify(track.points.filter((_, j) => j !== i))
+						});
+				})
+				.addTo(groups.handles);
+		});
+	});
+
+	// Factory and plant outlines.
+	const KIND_COLOR = { factory: '#f99d3b', power: '#4fb7d9', nuclear: '#8be04e' };
+	$effect(() => {
+		if (!map) return;
+		groups.footprints.clearLayers();
+		if (!layers.footprints) return;
+		for (const e of data.entities) {
+			if (e.footprint.length < 3) continue;
+			const sel = inspector.id === e.id;
+			L.polygon(
+				e.footprint.map(([x, y]) => toLatLng(x, y)),
+				{
+					color: sel ? '#fff' : KIND_COLOR[e.kind],
+					weight: sel ? 3 : 2,
+					fillColor: KIND_COLOR[e.kind],
+					fillOpacity: 0.22,
+					dashArray: e.status === 'planned' ? '6 4' : undefined
+				}
+			)
+				.bindTooltip(`${e.name} · ${fmt(polygonArea(e.footprint) / 10_000, 0)} m²`, {
+					sticky: true
+				})
+				.on('click', (ev) => {
+					if (drawClick(ev)) return;
+					if (mode === 'select') ((selected = null), inspect(e.id));
+				})
+				.addTo(groups.footprints);
+		}
+	});
+
+	// What is being drawn, with a rubber band to the cursor.
+	$effect(() => {
+		if (!map) return;
+		const g = groups.draft;
+		g.clearLayers();
+		if (!drawing || !draft.length) return;
+		const pts = draft.map(([x, y]) => toLatLng(x, y));
+		const tail = cursor ? [...pts, toLatLng(cursor.x, cursor.y)] : pts;
+		const style = { color: '#fff', weight: 2, interactive: false };
+		if (mode === 'drawTrack') {
+			L.polyline(pts, { ...style, color: '#d8dbe0', weight: trackPx, opacity: 0.8 }).addTo(g);
+			L.polyline(tail.slice(-2), { ...style, dashArray: '6 6' }).addTo(g);
+		} else {
+			L.polygon(tail, { ...style, fillColor: '#fff', fillOpacity: 0.15, dashArray: '6 6' }).addTo(
+				g
+			);
+		}
+		for (const p of pts)
+			L.circleMarker(p, { ...style, radius: 4, fillColor: '#f99d3b', fillOpacity: 1 }).addTo(g);
+	});
+
 	// Train stations and lines.
 	let stationById = $derived(new Map(data.stations.map((s) => [s.id, s])));
 	$effect(() => {
@@ -352,15 +617,27 @@
 		groups.stations.clearLayers();
 		groups.lines.clearLayers();
 		if (layers.lines) {
+			const weight = Math.max(3, trackPx / 3);
 			for (const line of data.lines) {
-				const pts = line.stops
-					.map((s) => stationById.get(s.stationId))
-					.filter((s) => !!s)
-					.map((s) => toLatLng(s.x, s.y));
-				if (pts.length < 2) continue;
-				L.polyline([...pts, pts[0]], { color: line.color, weight: 4, opacity: 0.85 })
-					.bindTooltip(line.name, { sticky: true })
-					.addTo(groups.lines);
+				const legs = lineLegs(
+					graph,
+					line.stops.map((s) => s.stationId),
+					stationById
+				);
+				for (const leg of legs)
+					L.polyline(
+						leg.pts.map(([x, y]) => toLatLng(x, y)),
+						{
+							color: line.color,
+							weight,
+							opacity: 0.9,
+							// Not on drawn tracks: straight and dashed.
+							dashArray: leg.onTrack ? undefined : '8 8'
+						}
+					)
+						.bindTooltip(line.name, { sticky: true })
+						.on('click', (e) => void drawClick(e))
+						.addTo(groups.lines);
 			}
 		}
 		if (!layers.stations) return;
@@ -373,7 +650,7 @@
 			});
 			L.marker(toLatLng(s.x, s.y), { icon })
 				.on('click', (e) => {
-					L.DomEvent.stop(e);
+					if (drawClick(e)) return;
 					if (mode === 'select') ((selected = { kind: 'station', id: s.id }), inspect(null));
 				})
 				.addTo(groups.stations);
@@ -411,7 +688,7 @@
 			});
 			L.marker(toLatLng(p.x, p.y), { icon })
 				.on('click', (e) => {
-					L.DomEvent.stop(e);
+					if (drawClick(e)) return;
 					if (mode === 'select') ((selected = { kind: 'port', id: p.id }), inspect(null));
 				})
 				.addTo(groups.ports);
@@ -471,6 +748,7 @@
 </script>
 
 <svelte:head><title>Map · Satis Inc</title></svelte:head>
+<svelte:window onkeydown={onKey} onkeyup={(e) => e.key === ' ' && (panning = false)} />
 
 <div class="map-page">
 	<div class="map-wrap">
@@ -487,7 +765,7 @@
 						<button
 							class="btn ghost"
 							class:on={mode === 'select'}
-							onclick={() => ((mode = 'select'), (pending = null))}
+							onclick={() => (stopDrawing(), (pending = null))}
 						>
 							Select
 						</button>
@@ -504,6 +782,13 @@
 							onclick={() => ((mode = 'addPort'), (selected = null))}
 						>
 							Add drone port
+						</button>
+						<button
+							class="btn ghost"
+							class:on={mode === 'drawTrack'}
+							onclick={() => ((draft = []), (mode = 'drawTrack'), (selected = null))}
+						>
+							Draw track
 						</button>
 					</div>
 					<label>
@@ -524,7 +809,65 @@
 							{/each}
 						</select>
 					</label>
-					{#if mode !== 'select'}
+					<label>
+						Draw outline
+						<select
+							bind:value={outlineId}
+							onchange={() => {
+								draft = [];
+								mode = outlineId ? 'drawOutline' : 'select';
+								selected = null;
+							}}
+						>
+							<option value="">Choose, then click its corners</option>
+							{#each ['factory', 'power', 'nuclear'] as const as k (k)}
+								<optgroup label={KIND_LABEL[k]}>
+									{#each data.entities.filter((e) => e.kind === k) as e (e.id)}
+										<option value={e.id}>{e.name}{e.footprint.length ? ' (redraw)' : ''}</option>
+									{/each}
+								</optgroup>
+							{/each}
+						</select>
+					</label>
+					{#if drawing}
+						{@const outlined = data.entities.find((e) => e.id === outlineId)}
+						<div class="alert stack">
+							<div>
+								{mode === 'drawTrack'
+									? 'Drag to draw freely, or click to add points; ends snap to stations and tracks. Click the last point again or press Enter to finish. Hold Space to pan.'
+									: 'Click the corners. Click the first point or press Enter to finish.'}
+								Backspace removes a point, Esc cancels.
+							</div>
+							{#if draft.length > 1}
+								<div class="num">
+									{mode === 'drawTrack'
+										? `${fmt(pathLength(draft) / 100_000, 2)} km`
+										: `${fmt(polygonArea(draft) / 10_000, 0)} m²`}
+								</div>
+							{/if}
+							<div class="row">
+								<button
+									class="btn ghost"
+									disabled={draft.length < (mode === 'drawTrack' ? 2 : 3)}
+									onclick={finishDraft}
+								>
+									Finish
+								</button>
+								<button class="btn ghost" onclick={stopDrawing}>Cancel</button>
+								{#if outlined?.footprint.length}
+									<button
+										class="btn ghost danger"
+										onclick={async () => {
+											await post('footprint', { id: outlined.id, kind: outlined.kind, points: '' });
+											stopDrawing();
+										}}
+									>
+										Remove outline
+									</button>
+								{/if}
+							</div>
+						</div>
+					{:else if mode !== 'select'}
 						<div class="alert">
 							{mode === 'place'
 								? 'Click the map to place it.'
@@ -548,7 +891,9 @@
 							<input type="checkbox" bind:checked={layers.entities} /> Factories and plants
 						</label>
 						<label><input type="checkbox" bind:checked={layers.stations} /> Train stations</label>
+						<label><input type="checkbox" bind:checked={layers.tracks} /> Tracks</label>
 						<label><input type="checkbox" bind:checked={layers.lines} /> Train lines</label>
+						<label><input type="checkbox" bind:checked={layers.footprints} /> Outlines</label>
 						<label><input type="checkbox" bind:checked={layers.ports} /> Drone ports</label>
 						<label><input type="checkbox" bind:checked={layers.drones} /> Drone routes</label>
 						<label><input type="checkbox" bind:checked={onlyFree} /> Only unused nodes</label>
@@ -842,6 +1187,32 @@
 					</div>
 				</div>
 			</div>
+		{:else if selTrack}
+			<div class="float panel">
+				<header>
+					<h2>Track</h2>
+					<button class="icon-btn" onclick={() => (selected = null)} title="Close">✕</button>
+				</header>
+				<div class="body stack">
+					<div class="num">
+						{fmt(pathLength(selTrack.points) / 100_000, 2)} km · {selTrack.points.length} points
+					</div>
+					<div class="muted small">
+						Drag a point to move it (joined tracks move with it). Right-click a point to remove it.
+					</div>
+					<div class="row">
+						<button
+							class="btn ghost danger"
+							onclick={() => {
+								post('deleteTrack', { id: selTrack!.id });
+								selected = null;
+							}}
+						>
+							Delete track
+						</button>
+					</div>
+				</div>
+			</div>
 		{:else if selPort}
 			{@const target = selPort.targetId ? portById.get(selPort.targetId) : undefined}
 			<div class="float panel">
@@ -980,18 +1351,6 @@
 		margin-right: 6px;
 		border: 1px solid #000;
 	}
-	.link {
-		background: none;
-		border: none;
-		color: var(--orange);
-		cursor: pointer;
-		padding: 0;
-		font: inherit;
-		text-align: left;
-	}
-	.small {
-		font-size: 0.82rem;
-	}
 	.float {
 		position: absolute;
 		top: 12px;
@@ -1084,6 +1443,16 @@
 		text-shadow:
 			0 0 3px #000,
 			0 0 3px #000;
+	}
+	.map-wrap :global(.map-handle) {
+		position: absolute;
+		transform: translate(-50%, -50%);
+		width: 12px;
+		height: 12px;
+		background: var(--orange);
+		border: 2px solid #1b1307;
+		cursor: move;
+		pointer-events: auto;
 	}
 	.map-wrap :global(.map-port span) {
 		display: grid;

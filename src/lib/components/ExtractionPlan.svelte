@@ -88,9 +88,6 @@
 </div>
 
 <style>
-	.small {
-		font-size: 0.82rem;
-	}
 	.compact {
 		padding: 0.2rem 0.4rem;
 		font-size: 0.85rem;

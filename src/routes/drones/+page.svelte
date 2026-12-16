@@ -169,37 +169,14 @@
 </div>
 
 <style>
-	.intro {
-		max-width: 75ch;
-		margin: 0 0 1rem;
-	}
 	.ports {
 		display: grid;
 		grid-template-columns: repeat(auto-fill, minmax(380px, 1fr));
 		gap: 1rem;
 		align-items: start;
 	}
-	.small {
-		font-size: 0.82rem;
-	}
 	h3 {
 		margin: 0.3rem 0 0;
-	}
-	.carries {
-		list-style: none;
-		margin: 0;
-		padding: 0;
-	}
-	.carries li {
-		display: flex;
-		align-items: center;
-		gap: 0.4rem;
-		padding: 0.2rem 0;
-		font-size: 0.88rem;
-		border-bottom: 1px solid var(--panel-2);
-	}
-	.carries .spacer {
-		flex: 1;
 	}
 	.ent {
 		background: none;

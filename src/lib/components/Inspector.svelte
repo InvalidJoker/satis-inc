@@ -276,7 +276,4 @@
 	.good {
 		color: var(--good);
 	}
-	.small {
-		font-size: 0.8rem;
-	}
 </style>

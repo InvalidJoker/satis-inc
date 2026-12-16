@@ -23,6 +23,8 @@ export interface Entity {
 	usesMw: number;
 	pos: { x: number; y: number } | null;
 	map: { x: number; y: number } | null;
+	/** Outline drawn on the map, Unreal units; empty when not drawn. */
+	footprint: [number, number][];
 	href: string;
 }
 

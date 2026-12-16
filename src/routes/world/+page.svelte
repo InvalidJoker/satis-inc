@@ -158,7 +158,7 @@
 	<div class="panel">
 		<header><h2>New</h2></header>
 		<div class="body stack">
-			<div class="tabs">
+			<div class="chips kinds">
 				{#each ENTITY_KINDS as k (k)}
 					<button class="chip" class:on={create === k} onclick={() => (create = k)}>
 						{KIND_LABEL[k]}
@@ -218,14 +218,13 @@
 	.list {
 		overflow-x: auto;
 	}
-	.chips,
-	.tabs {
+	.chips {
 		display: flex;
 		flex-wrap: wrap;
 		gap: 0.4rem;
 		margin-bottom: 1rem;
 	}
-	.tabs {
+	.kinds {
 		margin: 0;
 	}
 	.chip {
@@ -288,9 +287,6 @@
 	}
 	td.num {
 		white-space: nowrap;
-	}
-	.small {
-		font-size: 0.8rem;
 	}
 	.good {
 		color: var(--good);

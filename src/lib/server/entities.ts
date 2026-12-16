@@ -4,6 +4,7 @@ import { GENERATORS } from '#lib/data/power.ts';
 import { ports, type Entity } from '#lib/entities.ts';
 import { computePlant } from '#lib/nuclear-calc.ts';
 import { computePowerPlant } from '#lib/power-calc.ts';
+import { parsePoints } from '#lib/rail.ts';
 import { db } from './db';
 import { claimFactory, connection } from './db/schema';
 import { pickRecipes } from '#lib/production/recipes.ts';
@@ -37,6 +38,7 @@ export async function loadEntities() {
 			usesMw: f.powerMw,
 			pos: { x: f.posX, y: f.posY },
 			map: xy(f.mapX, f.mapY),
+			footprint: parsePoints(f.footprint),
 			href: `/factories/${f.id}`
 		})),
 		...power.map((p): Entity => {
@@ -55,6 +57,7 @@ export async function loadEntities() {
 				usesMw: r.consumptionMw,
 				pos: xy(p.posX, p.posY),
 				map: xy(p.mapX, p.mapY),
+				footprint: parsePoints(p.footprint),
 				href: `/power/${p.id}`
 			};
 		}),
@@ -78,6 +81,7 @@ export async function loadEntities() {
 					usesMw: r.consumptionMw,
 					pos: xy(p.posX, p.posY),
 					map: xy(p.mapX, p.mapY),
+					footprint: parsePoints(p.footprint),
 					href: '/nuclear'
 				};
 			})
