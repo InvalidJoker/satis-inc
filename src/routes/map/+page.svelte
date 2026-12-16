@@ -32,6 +32,19 @@
 	import { kindSvg } from '#lib/entity-icons.ts';
 	import { inspect, inspector } from '#lib/inspector.svelte.ts';
 	import ItemLabel from '#lib/components/ItemLabel.svelte';
+	import {
+		Check,
+		Drone,
+		Gem,
+		Layers,
+		MapPin,
+		MousePointer2,
+		Pentagon,
+		Spline,
+		TrainFront,
+		Undo2,
+		X
+	} from '@lucide/svelte';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -178,7 +191,7 @@
 			L.control.zoom({ position: 'bottomright' }).addTo(m);
 			// Fit to the resource nodes, not the ocean.
 			m.fitBounds(landBounds(), {
-				paddingTopLeft: [toolsOpen ? 344 : 8, 8],
+				paddingTopLeft: [64, 8],
 				paddingBottomRight: [8, 8]
 			});
 			for (const k of [
@@ -735,179 +748,191 @@
 	}
 	let unplaced = $derived(data.entities.filter((e) => !e.map));
 
+	/* Tools */
+	type Tool = 'select' | 'drawTrack' | 'addStation' | 'addPort' | 'place' | 'drawOutline';
+	const TOOLS: { id: Tool; label: string; icon: typeof MousePointer2; key: string }[] = [
+		{ id: 'select', label: 'Select and move', icon: MousePointer2, key: 'v' },
+		{ id: 'drawTrack', label: 'Draw track', icon: Spline, key: 't' },
+		{ id: 'addStation', label: 'Add train station', icon: TrainFront, key: 's' },
+		{ id: 'addPort', label: 'Add drone port', icon: Drone, key: 'd' },
+		{ id: 'place', label: 'Place factory or plant', icon: MapPin, key: 'p' },
+		{ id: 'drawOutline', label: 'Draw outline', icon: Pentagon, key: 'o' }
+	];
+	/** Entity list shown for the place and outline tools. */
+	let picker = $state<'place' | 'drawOutline' | null>(null);
+	/** Open side panel. */
+	let panel = $state<'layers' | 'resources' | null>(null);
+
+	function setTool(t: Tool) {
+		draft = [];
+		outlineId = '';
+		placeId = '';
+		pending = null;
+		pendingPort = null;
+		picker = null;
+		if (t !== 'select') selected = null;
+		if (t === 'place' || t === 'drawOutline') {
+			picker = t;
+			mode = 'select';
+		} else mode = t;
+	}
+	function pick(id: string) {
+		if (picker === 'place') ((placeId = id), (mode = 'place'));
+		else ((outlineId = id), (mode = 'drawOutline'));
+		picker = null;
+	}
+	const activeTool = (t: Tool) =>
+		t === 'place' || t === 'drawOutline'
+			? picker === t || mode === t
+			: t === 'select'
+				? mode === 'select' && !picker
+				: mode === t;
+
+	// Shortcuts for the tools, outside of inputs.
+	function onToolKey(e: KeyboardEvent) {
+		if (e.metaKey || e.ctrlKey || e.altKey) return;
+		if ((e.target as HTMLElement).closest('input, select, textarea')) return;
+		if (drawing && draft.length) return;
+		const t = TOOLS.find((x) => x.key === e.key.toLowerCase());
+		if (t) setTool(t.id);
+		else if (e.key === 'Escape' && (mode !== 'select' || picker)) setTool('select');
+	}
+
 	// Remembered per browser.
-	let toolsOpen = $state(true);
 	onMount(() => {
-		toolsOpen = localStorage.getItem('satis-inc.map-tools') !== 'hidden';
+		const v = localStorage.getItem('satis-inc.map-panel');
+		panel = v === 'layers' || v === 'resources' ? v : null;
 	});
-	function setTools(open: boolean) {
-		toolsOpen = open;
-		localStorage.setItem('satis-inc.map-tools', open ? 'shown' : 'hidden');
+	function togglePanel(p: 'layers' | 'resources') {
+		panel = panel === p ? null : p;
+		localStorage.setItem('satis-inc.map-panel', panel ?? '');
 	}
 	const allResources = (on: boolean) => (shown = Object.fromEntries(resources.map((r) => [r, on])));
 </script>
 
 <svelte:head><title>Map · Satis Inc</title></svelte:head>
-<svelte:window onkeydown={onKey} onkeyup={(e) => e.key === ' ' && (panning = false)} />
+<svelte:window
+	onkeydown={(e) => (onKey(e), e.defaultPrevented || onToolKey(e))}
+	onkeyup={(e) => e.key === ' ' && (panning = false)}
+/>
 
 <div class="map-page">
 	<div class="map-wrap">
 		<div class="map" bind:this={el} class:crosshair={mode !== 'select'}></div>
-		{#if toolsOpen}
+
+		<div class="rail" role="toolbar" aria-label="Map tools">
+			{#each TOOLS as t (t.id)}
+				<button
+					class:on={activeTool(t.id)}
+					title="{t.label} ({t.key.toUpperCase()})"
+					aria-label={t.label}
+					onclick={() => setTool(t.id)}
+				>
+					<t.icon size={18} />
+				</button>
+			{/each}
+			<hr />
+			<button
+				class:on={panel === 'layers'}
+				title="Layers"
+				aria-label="Layers"
+				onclick={() => togglePanel('layers')}
+			>
+				<Layers size={18} />
+			</button>
+			<button
+				class:on={panel === 'resources'}
+				title="Resources"
+				aria-label="Resources"
+				onclick={() => togglePanel('resources')}
+			>
+				<Gem size={18} />
+			</button>
+		</div>
+
+		{#if picker}
 			<div class="side panel">
 				<header>
-					<h2>World map</h2>
-					<span class="muted">{NODES.length} nodes</span>
-					<button class="icon-btn" title="Hide toolbar" onclick={() => setTools(false)}>◀</button>
+					<h2>{picker === 'place' ? 'Place on map' : 'Draw outline'}</h2>
+					<button class="icon-btn" title="Close" onclick={() => setTool('select')}>
+						<X size={16} />
+					</button>
 				</header>
 				<div class="body stack scroll">
-					<div class="modes">
-						<button
-							class="btn ghost"
-							class:on={mode === 'select'}
-							onclick={() => (stopDrawing(), (pending = null))}
-						>
-							Select
-						</button>
-						<button
-							class="btn ghost"
-							class:on={mode === 'addStation'}
-							onclick={() => ((mode = 'addStation'), (selected = null))}
-						>
-							Add station
-						</button>
-						<button
-							class="btn ghost"
-							class:on={mode === 'addPort'}
-							onclick={() => ((mode = 'addPort'), (selected = null))}
-						>
-							Add drone port
-						</button>
-						<button
-							class="btn ghost"
-							class:on={mode === 'drawTrack'}
-							onclick={() => ((draft = []), (mode = 'drawTrack'), (selected = null))}
-						>
-							Draw track
-						</button>
+					<div class="muted small">
+						{picker === 'place'
+							? 'Pick one, then click the map.'
+							: 'Pick one, then click its corners on the map.'}
 					</div>
-					<label>
-						Place on map
-						<select
-							bind:value={placeId}
-							onchange={() => {
-								mode = placeId ? 'place' : 'select';
-							}}
-						>
-							<option value="">Choose, then click the map</option>
-							{#each ['factory', 'power', 'nuclear'] as const as k (k)}
-								<optgroup label={KIND_LABEL[k]}>
-									{#each data.entities.filter((e) => e.kind === k) as e (e.id)}
-										<option value={e.id}>{e.name}{e.map ? ' (move)' : ''}</option>
-									{/each}
-								</optgroup>
-							{/each}
-						</select>
-					</label>
-					<label>
-						Draw outline
-						<select
-							bind:value={outlineId}
-							onchange={() => {
-								draft = [];
-								mode = outlineId ? 'drawOutline' : 'select';
-								selected = null;
-							}}
-						>
-							<option value="">Choose, then click its corners</option>
-							{#each ['factory', 'power', 'nuclear'] as const as k (k)}
-								<optgroup label={KIND_LABEL[k]}>
-									{#each data.entities.filter((e) => e.kind === k) as e (e.id)}
-										<option value={e.id}>{e.name}{e.footprint.length ? ' (redraw)' : ''}</option>
-									{/each}
-								</optgroup>
-							{/each}
-						</select>
-					</label>
-					{#if drawing}
-						{@const outlined = data.entities.find((e) => e.id === outlineId)}
-						<div class="alert stack">
-							<div>
-								{mode === 'drawTrack'
-									? 'Drag to draw freely, or click to add points; ends snap to stations and tracks. Click the last point again or press Enter to finish. Hold Space to pan.'
-									: 'Click the corners. Click the first point or press Enter to finish.'}
-								Backspace removes a point, Esc cancels.
-							</div>
-							{#if draft.length > 1}
-								<div class="num">
-									{mode === 'drawTrack'
-										? `${fmt(pathLength(draft) / 100_000, 2)} km`
-										: `${fmt(polygonArea(draft) / 10_000, 0)} m²`}
-								</div>
-							{/if}
-							<div class="row">
-								<button
-									class="btn ghost"
-									disabled={draft.length < (mode === 'drawTrack' ? 2 : 3)}
-									onclick={finishDraft}
-								>
-									Finish
-								</button>
-								<button class="btn ghost" onclick={stopDrawing}>Cancel</button>
-								{#if outlined?.footprint.length}
-									<button
-										class="btn ghost danger"
-										onclick={async () => {
-											await post('footprint', { id: outlined.id, kind: outlined.kind, points: '' });
-											stopDrawing();
-										}}
-									>
-										Remove outline
+					{#each ['factory', 'power', 'nuclear'] as const as k (k)}
+						{@const list = data.entities.filter((e) => e.kind === k)}
+						{#if list.length}
+							<div class="picks">
+								<h3>{KIND_LABEL[k]}</h3>
+								{#each list as e (e.id)}
+									<button class="pick" onclick={() => pick(e.id)}>
+										<span class="grow">{e.name}</span>
+										{#if picker === 'place'}
+											<span class="muted small">{e.map ? 'move' : 'not placed'}</span>
+										{:else if e.footprint.length}
+											<span class="muted small">redraw</span>
+										{/if}
 									</button>
-								{/if}
+								{/each}
 							</div>
-						</div>
-					{:else if mode !== 'select'}
-						<div class="alert">
-							{mode === 'place'
-								? 'Click the map to place it.'
-								: mode === 'addStation'
-									? 'Click the map where the station goes.'
-									: mode === 'addPort'
-										? 'Click the map where the drone port goes.'
-										: 'Click the new position.'}
-						</div>
-					{/if}
-					{#if unplaced.length}
-						<div class="muted small">
-							{unplaced.length} factories and plants not on the map yet.
-						</div>
-					{/if}
-
-					<h3>Layers</h3>
+						{/if}
+					{:else}
+						<div class="muted">No factories or plants yet.</div>
+					{/each}
+				</div>
+			</div>
+		{:else if panel === 'layers'}
+			<div class="side panel">
+				<header>
+					<h2>Layers</h2>
+					<button class="icon-btn" title="Close" onclick={() => togglePanel('layers')}>
+						<X size={16} />
+					</button>
+				</header>
+				<div class="body stack">
 					<div class="checks">
-						<label><input type="checkbox" bind:checked={layers.nodes} /> Resource nodes</label>
 						<label>
 							<input type="checkbox" bind:checked={layers.entities} /> Factories and plants
 						</label>
-						<label><input type="checkbox" bind:checked={layers.stations} /> Train stations</label>
+						<label><input type="checkbox" bind:checked={layers.footprints} /> Outlines</label>
 						<label><input type="checkbox" bind:checked={layers.tracks} /> Tracks</label>
 						<label><input type="checkbox" bind:checked={layers.lines} /> Train lines</label>
-						<label><input type="checkbox" bind:checked={layers.footprints} /> Outlines</label>
+						<label><input type="checkbox" bind:checked={layers.stations} /> Train stations</label>
 						<label><input type="checkbox" bind:checked={layers.ports} /> Drone ports</label>
 						<label><input type="checkbox" bind:checked={layers.drones} /> Drone routes</label>
-						<label><input type="checkbox" bind:checked={onlyFree} /> Only unused nodes</label>
+						<label><input type="checkbox" bind:checked={layers.nodes} /> Resource nodes</label>
 					</div>
-
-					<h3>Purity</h3>
+					{#if unplaced.length}
+						<div class="muted small">
+							{unplaced.length} factories and plants not on the map yet.
+							<button class="link" onclick={() => setTool('place')}>Place</button>
+						</div>
+					{/if}
+				</div>
+			</div>
+		{:else if panel === 'resources'}
+			<div class="side panel">
+				<header>
+					<h2>Resources</h2>
+					<span class="muted small">{NODES.length} nodes</span>
+					<button class="icon-btn" title="Close" onclick={() => togglePanel('resources')}>
+						<X size={16} />
+					</button>
+				</header>
+				<div class="body stack scroll">
 					<div class="checks row">
 						<label><input type="checkbox" bind:checked={purity.impure} /> Impure</label>
 						<label><input type="checkbox" bind:checked={purity.normal} /> Normal</label>
 						<label><input type="checkbox" bind:checked={purity.pure} /> Pure</label>
 					</div>
-
-					<div class="row">
-						<h3 class="grow">Resources</h3>
+					<div class="checks row">
+						<label><input type="checkbox" bind:checked={onlyFree} /> Only unused nodes</label>
+						<span class="spacer"></span>
 						<button class="link" onclick={() => allResources(true)}>all</button>
 						<button class="link" onclick={() => allResources(false)}>none</button>
 					</div>
@@ -923,6 +948,7 @@
 										<ItemIcon item={r} size={20} />
 										<button
 											class="link"
+											title="Show only this"
 											onclick={() =>
 												(shown = Object.fromEntries(resources.map((x) => [x, x === r])))}
 										>
@@ -949,10 +975,67 @@
 					</div>
 				</div>
 			</div>
-		{:else}
-			<button class="tools-toggle" title="Show toolbar" onclick={() => setTools(true)}>
-				☰ Map tools
-			</button>
+		{/if}
+
+		{#if mode !== 'select'}
+			{@const outlined = data.entities.find((e) => e.id === outlineId)}
+			{@const placing = data.entities.find((e) => e.id === placeId)}
+			<div class="hint">
+				<span>
+					{#if mode === 'drawTrack'}
+						Drag to draw, or click points. Ends snap to stations and tracks. Space pans.
+					{:else if mode === 'drawOutline'}
+						Outline of <strong>{outlined?.name}</strong>: click the corners, then the first one.
+					{:else if mode === 'place'}
+						Click where <strong>{placing?.name}</strong> goes.
+					{:else if mode === 'addStation'}
+						Click where the station goes.
+					{:else if mode === 'addPort'}
+						Click where the drone port goes.
+					{:else}
+						Click the new position.
+					{/if}
+				</span>
+				{#if drawing && draft.length > 1}
+					<span class="num orange">
+						{mode === 'drawTrack'
+							? `${fmt(pathLength(draft) / 100_000, 2)} km`
+							: `${fmt(polygonArea(draft) / 10_000, 0)} m²`}
+					</span>
+				{/if}
+				{#if drawing}
+					<button
+						class="btn small"
+						disabled={draft.length < (mode === 'drawTrack' ? 2 : 3)}
+						title="Enter"
+						onclick={finishDraft}
+					>
+						<Check size={14} /> Finish
+					</button>
+					<button
+						class="btn small ghost"
+						disabled={!draft.length}
+						title="Backspace"
+						onclick={() => (draft = draft.slice(0, -1))}
+					>
+						<Undo2 size={14} />
+					</button>
+					{#if outlined?.footprint.length}
+						<button
+							class="btn small danger"
+							onclick={async () => {
+								await post('footprint', { id: outlined.id, kind: outlined.kind, points: '' });
+								setTool('select');
+							}}
+						>
+							Remove outline
+						</button>
+					{/if}
+				{/if}
+				<button class="btn small ghost" title="Esc" onclick={() => setTool('select')}>
+					Cancel
+				</button>
+			</div>
 		{/if}
 		{#if cursor}
 			<div class="coords num">X {fmt(cursor.x / 100, 0)} m · Y {fmt(cursor.y / 100, 0)} m</div>
@@ -1251,7 +1334,7 @@
 	.side {
 		position: absolute;
 		top: 12px;
-		left: 12px;
+		left: 64px;
 		z-index: 1000;
 		width: 320px;
 		max-height: calc(100% - 24px);
@@ -1259,25 +1342,89 @@
 		flex-direction: column;
 		box-shadow: 0 8px 30px rgba(0, 0, 0, 0.5);
 	}
-	.tools-toggle {
+	.rail {
 		position: absolute;
 		top: 12px;
 		left: 12px;
-		z-index: 1000;
+		z-index: 1001;
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+		padding: 4px;
 		background: var(--panel);
+		border: 1px solid var(--line);
+		box-shadow: 0 8px 30px rgba(0, 0, 0, 0.5);
+	}
+	.rail button {
+		display: grid;
+		place-items: center;
+		width: 34px;
+		height: 34px;
+		background: none;
+		border: none;
 		color: var(--text);
+		cursor: pointer;
+	}
+	.rail button:hover {
+		background: var(--panel-3);
+	}
+	.rail button.on {
+		background: var(--orange);
+		color: #1b1307;
+	}
+	.rail hr {
+		width: 100%;
+		border: 0;
+		border-top: 1px solid var(--line);
+		margin: 2px 0;
+	}
+	.hint {
+		position: absolute;
+		bottom: 16px;
+		left: 50%;
+		transform: translateX(-50%);
+		z-index: 1000;
+		display: flex;
+		align-items: center;
+		gap: 0.6rem;
+		max-width: calc(100% - 140px);
+		padding: 0.5rem 0.6rem 0.5rem 1rem;
+		background: var(--panel);
 		border: 1px solid var(--line);
 		border-left: 3px solid var(--orange);
-		padding: 0.45rem 0.8rem;
-		font-family: var(--font-head);
-		text-transform: uppercase;
-		letter-spacing: 0.08em;
-		cursor: pointer;
-		box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
+		box-shadow: 0 8px 30px rgba(0, 0, 0, 0.5);
+		font-size: 0.9rem;
 	}
-	.tools-toggle:hover {
+	.hint .btn:disabled {
+		opacity: 0.4;
+		cursor: default;
+	}
+	.picks {
+		display: grid;
+		gap: 2px;
+	}
+	.picks h3 {
+		margin-bottom: 0.2rem;
+	}
+	.pick {
+		display: flex;
+		align-items: center;
+		gap: 0.5rem;
+		background: var(--panel-2);
+		border: none;
+		border-left: 3px solid transparent;
+		color: var(--text);
+		padding: 0.45rem 0.6rem;
+		font: inherit;
+		text-align: left;
+		cursor: pointer;
+	}
+	.pick:hover {
 		border-left-color: var(--orange);
-		color: var(--orange);
+		background: var(--panel-3);
+	}
+	.pick .grow {
+		flex: 1;
 	}
 	.scroll {
 		overflow-y: auto;
@@ -1296,14 +1443,6 @@
 	.map.crosshair :global(.leaflet-container),
 	.map.crosshair {
 		cursor: crosshair;
-	}
-	.modes {
-		display: flex;
-		gap: 0.4rem;
-	}
-	.modes .on {
-		background: var(--orange);
-		color: #1b1307;
 	}
 	.checks {
 		display: grid;
